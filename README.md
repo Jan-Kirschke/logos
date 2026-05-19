@@ -19,8 +19,8 @@ The full architecture is documented in the plan file at
 | **M3 V1 MCP** — Agent-facing MCP server (6 tools, FastMCP stdio) | done; smoke-tested, in-process + stdio client both work |
 | **LNN V1** — Random-walk pipeline + LTC consistency classifier | done; overfit smoke-test passes (60 samples, 100% train acc) |
 | **M1 V1** — Semantic parser (NL -> defeasible IR), template-based + grounder | done; 9/9 smoke tests pass for the supported grammar |
-| **Self-checking loop V1** — Orchestrator + Pinguin test end-to-end | not started |
-| **Hybrid V1** — LNN-Clingo reconciler | not started |
+| **Self-checking loop V1** — Orchestrator chains M1 -> ground -> Clingo -> LNN -> Answer | done; 8/8 end-to-end Pinguin tests pass |
+| **Hybrid V1** — LNN-Clingo reconciler with agree/disagree/uncertain flags | done (built into orchestrator) |
 
 ## Layout
 
@@ -31,7 +31,8 @@ logos/
   rules/        Defeasible rules (YAML)
   m1/           Semantic parser: IR schema, grounder, template parser
   m3/           Loader, materializers (ASP + KuzuDB + LanceDB), MCP server
-  lnn/          Random walks, sample gen, LTC classifier, training
+  lnn/          Random walks, sample gen, LTC classifier, training, inference
+  orchestrator/ Self-checking loop: NL question -> Answer + audit trace
   spike/        Foundational defeasible-logic validation (done)
   build/        Materialized runtime artifacts (gitignored, regenerable)
 ```
@@ -133,6 +134,38 @@ Supported grammar:
 Anything that cannot be grounded surfaces as `UngroundedPremise` with
 the top-k embedding candidates, so the calling orchestrator can
 disambiguate or escalate to a human.
+
+## Self-checking loop (orchestrator)
+
+End-to-end pipeline: a natural-language yes/no question is parsed,
+grounded, evaluated by Clingo, double-checked by the LNN, then
+reconciled into a single `Answer` with a structured `Trace`.
+
+```
+python -m orchestrator.smoketest   # Pinguin test (EN+DE), 8 cases
+```
+
+```python
+from orchestrator.pipeline import ask
+a = ask("Can pingu fly?")
+print(a.verdict.human_answer)
+# No. (can_fly(pingu)) pingu is a bird so the default rule 'birds_fly'
+# would normally apply, but pingu is a known exception (ab_fly).
+# LNN agrees with the symbolic verdict (strong signal; P(consistent)=0.000, sigma=0.000).
+```
+
+Reconciler flags surfaced in `Answer.verdict.flag`:
+
+| Flag | Meaning |
+| --- | --- |
+| `agreement` | Clingo and LNN concur (the normal case in-distribution) |
+| `disagreement` | Symbolic verdict stands but premise looks structurally suspect; review |
+| `uncertain` | LNN uncertainty too high to corroborate |
+| `ungrounded` | Question / entity / predicate could not be grounded to KG ids |
+
+The full `Trace` (one event per pipeline step) is the audit trail that
+makes this system distinguishable from an LLM hallucination -- every
+verdict can be replayed and justified.
 
 ## Decisions locked in
 

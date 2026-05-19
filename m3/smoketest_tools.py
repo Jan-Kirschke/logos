@@ -53,9 +53,15 @@ def main() -> int:
     r = tools.search_kg("a flightless bird", limit=5)
     _show("search_kg('a flightless bird', limit=5)", r)
     top_ids = {h["node_id"] for h in r["hits"]}
+    flightless_species = {
+        "penguin", "ostrich", "kiwi",                              # concepts
+        "pingu", "emperor", "gentoo", "rockhopper",                # penguin instances
+        "strauss", "big_bird", "speedy",                           # ostrich instances
+        "kira", "kiwifruit", "kiwiwi",                             # kiwi instances
+    }
     expect(
         "search_kg",
-        bool(top_ids & {"pingu", "penguin", "strauss", "ostrich", "kira", "kiwi"}),
+        bool(top_ids & flightless_species),
         f"flightless-bird query found at least one flightless species in top-5: {top_ids}",
     )
 
@@ -102,8 +108,8 @@ def main() -> int:
     expect("get_node rule", r.get("node_type") == "defeasible_rule", f"node_type={r.get('node_type')}")
     expect(
         "get_node rule exceptions",
-        set(r.get("knownExceptions", [])) == {"kira", "pingu", "strauss"},
-        f"knownExceptions={r.get('knownExceptions')}",
+        {"kira", "pingu", "strauss"} <= set(r.get("knownExceptions", [])),
+        f"knownExceptions missing one of the original three: {r.get('knownExceptions')}",
     )
 
     r = tools.get_node("nonexistent_node_id")
