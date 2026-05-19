@@ -1,32 +1,4 @@
-"""Intermediate Representation produced by M1, consumed by M2 / M3.
-
-Designed to survive the frontend swap (template parser -> fine-tuned LLM):
-the shape and semantics are stable; only the path that fills it in changes.
-
-Shapes we support in V1 (a deliberate subset):
-
-  StrictUniversal       all X are Y                 (taxonomy / definition)
-                        materializes to:  Y(x) :- X(x).
-
-  DefeasibleUniversal   X (typically) Z             (default rule)
-                        materializes to:  Z(x) :- X(x), not ab_marker(x).
-
-  InstanceFact          <name> is a X               (entity instantiation)
-                        materializes to:  X(name).
-
-  PropertyFact          <name> has/lacks Y          (property assertion)
-                        materializes to:  has_Y(name).  /  lacks_Y(name).
-
-  UngroundedPremise     parsed structure but at least one symbol failed
-                        to ground.
-
-  UnrecognizedPremise   no template matched. Surfaces alternatives or
-                        suggests rewriting.
-
-Every grounded predicate references a KG node by symbol_id; the
-candidates list preserves the top-k near misses so an orchestrator can
-disambiguate or escalate.
-"""
+"""IR Pydantic models produced by M1 and consumed by M2/M3. See DOCS.md 2.3.1."""
 
 from __future__ import annotations
 

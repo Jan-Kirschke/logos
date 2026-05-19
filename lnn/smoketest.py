@@ -1,26 +1,7 @@
-"""End-to-end smoke test for LNN V1.
+"""End-to-end LNN smoke: build -> samples -> train -> overfit check.
 
-Pipeline validation in five steps:
-
-  1. Make sure the materialized KG artifacts exist (build if needed).
-  2. Generate training samples from the materialized program.
-  3. Construct the PyTorch dataset (walks + embeddings).
-  4. Train the LTC classifier on the full set.
-  5. Evaluate on the training set itself -- the overfit check.
-
-Success criterion for V1 (per plan):
-    - Final loss << 0.5 (well below random)
-    - Hard-negative accuracy >= 0.9 (the meaningful signal)
-    - Positive accuracy   >= 0.9
-
-These thresholds are loose: with ~60 samples and a small LTC, we should
-overfit cleanly. If we do, the pipeline is wired correctly. If not,
-something is wrong upstream (embeddings, walks, label generation).
-
-Also dumps a few MC-Dropout predictions with uncertainty so we can see
-the LNN's behaviour on individual samples.
-
-Run as:  python -m lnn.smoketest
+Success = final_loss < 0.5 AND hard-neg / positive accuracy >= 0.9.
+Run as:  uv run python -m lnn.smoketest
 """
 
 from __future__ import annotations

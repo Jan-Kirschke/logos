@@ -1,20 +1,7 @@
-"""Agent-facing tool implementations.
+"""Agent-facing KG tools (plain Python, JSON-safe). See DOCS.md 2.2.9.
 
-These are plain Python functions that an AI agent (via MCP) or any
-in-process caller can use to explore and reason over the KG. The MCP
-server layer is a thin wrapper -- keeping the logic here makes it
-testable without spawning a subprocess.
-
-Conventions:
-  - All tools return JSON-serializable structures (dicts/lists of
-    strings, ints, floats, bools). No Pydantic objects leak out.
-  - Identifiers are always KG node_ids (the same IDs used in YAML).
-  - Errors are returned as {"error": "..."} dicts rather than raised,
-    so the agent gets a useful message instead of a stack trace.
-
-Lazy loading: the KG, KuzuDB connection, and LanceDB table are opened
-on first use and cached. The cache is module-level state so the MCP
-server reuses connections across tool calls.
+Errors are returned as {"error": ...} dicts. Connections are lru_cached
+so MCP-server calls share state.
 """
 
 from __future__ import annotations
@@ -32,7 +19,6 @@ from .schema import KnowledgeGraph
 
 
 def _project_root() -> Path:
-    """Project root = directory above this file's directory."""
     return Path(__file__).resolve().parent.parent
 
 
@@ -51,10 +37,6 @@ def _kuzu_conn() -> kuzu.Connection:
 def _lance_table():
     return open_table(_project_root() / "build" / "kg.lance")
 
-
-# ----------------------------------------------------------------------
-# Tool: search_kg
-# ----------------------------------------------------------------------
 
 def search_kg(
     query: str,
@@ -81,8 +63,7 @@ def search_kg(
         q = q.where(f"node_type = '{node_type}'")
 
     hits = q.to_list()
-    # Each hit has a `_distance` field from the search; surface it under
-    # a stable name so callers don't depend on Lance internals.
+    # Lance returns _distance as an implementation detail; expose it as `distance`.
     out = []
     for h in hits:
         out.append(
@@ -95,10 +76,6 @@ def search_kg(
         )
     return {"query": query, "hits": out}
 
-
-# ----------------------------------------------------------------------
-# Tool: get_node
-# ----------------------------------------------------------------------
 
 def get_node(node_id: str) -> dict:
     """Return a full structured view of any KG node by ID.
@@ -224,10 +201,6 @@ def _ancestors(kg: KnowledgeGraph, cid: str) -> list[str]:
     return out
 
 
-# ----------------------------------------------------------------------
-# Tool: list_concepts
-# ----------------------------------------------------------------------
-
 def list_concepts() -> dict:
     """Return the full concept hierarchy as a parent->children mapping
     plus a list of root concepts (those without a parent)."""
@@ -243,10 +216,6 @@ def list_concepts() -> dict:
         "total": len(kg.concepts),
     }
 
-
-# ----------------------------------------------------------------------
-# Tool: list_rules
-# ----------------------------------------------------------------------
 
 def list_rules() -> dict:
     """Return all defeasible rules with their structure and known exceptions."""
@@ -270,10 +239,6 @@ def list_rules() -> dict:
         )
     return {"rules": rules, "total": len(rules)}
 
-
-# ----------------------------------------------------------------------
-# Tool: query (defeasible inference via Clingo)
-# ----------------------------------------------------------------------
 
 def query(predicate: str, entity: str | None = None) -> dict:
     """Run defeasible inference over the materialized ASP program.
@@ -366,10 +331,6 @@ def _explain(
         return f"No defeasible rule produces {predicate}; nothing derives it for {entity}."
     return f"{predicate}({entity}) is not derivable in the stable model."
 
-
-# ----------------------------------------------------------------------
-# Tool: query_cypher (advanced / power-user)
-# ----------------------------------------------------------------------
 
 def query_cypher(cypher: str) -> dict:
     """Run a read-only Cypher query against the KuzuDB graph index.

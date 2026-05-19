@@ -1,28 +1,7 @@
-"""Generate training samples for the LNN consistency classifier.
+"""Generate (entity, predicate, label) training samples. Clingo is the oracle.
 
-A sample is a (entity, predicate, label) triple, where:
-  - label = 1 if predicate(entity) is derivable in the Clingo stable model
-  - label = 0 otherwise
-
-Three flavours of negatives matter (see plan §2.5.4):
-
-  POSITIVE       Real atom in the stable model (e.g. can_fly(tweety)).
-  HARD_NEGATIVE  Plausible but blocked by an ab-marker. The most
-                 informative source: any (entity, predicate) where
-                 predicate is the consequent of a defeasible rule whose
-                 antecedent the entity satisfies, AND the entity is in
-                 the ab-marker list. Example: (pingu, can_fly).
-  EASY_NEGATIVE  A predicate that does not apply at all. Sampled by
-                 pairing entities with rule-consequents whose antecedent
-                 they do NOT satisfy. Example: (rex, can_fly) -- a dog
-                 isn't a bird.
-
-Class balance is per-source: we keep all positives + all hard
-negatives, and sample easy negatives to roughly match.
-
-This is the source-of-truth oracle for V1: Clingo provides ground
-truth, LanceDB provides embeddings, the LNN learns to mimic the
-oracle's consistency judgment.
+Three sample kinds (positives, hard-negatives from ab_marker, easy-negatives
+from non-applicable rules). See DOCS.md 2.4.2.
 """
 
 from __future__ import annotations
@@ -99,16 +78,14 @@ def generate_samples(
     samples: list[Sample] = []
     used_pairs: set[tuple[str, str]] = set()
 
-    # ---- POSITIVES: actual atoms from the stable model ----
+    # Positives: atoms in the stable model.
     for pred in rule_predicates:
         for ent in sorted(by_pred.get(pred, set())):
             samples.append(Sample(ent, pred, 1, SampleKind.POSITIVE))
             used_pairs.add((ent, pred))
 
-    # ---- HARD NEGATIVES: defaulted-but-blocked cases ----
-    # For each rule R, find entities that satisfy R.antecedent_concept
-    # (so the default would normally fire) AND have R.ab_marker set
-    # (so it's blocked). These are exactly the cases like (pingu, can_fly).
+    # Hard negatives: entity in antecedent_population AND in ab_marker
+    # (the default would fire but is explicitly blocked, e.g. pingu/can_fly).
     for r in kg.rules.values():
         antecedent_pop = by_pred.get(r.antecedent_concept, set())
         blocked = by_pred.get(r.ab_marker, set())
@@ -121,7 +98,7 @@ def generate_samples(
             )
             used_pairs.add(pair)
 
-    # ---- EASY NEGATIVES: predicate doesn't apply at all ----
+    # Easy negatives: predicate's antecedent is not satisfied (e.g. rex/can_fly).
     rng = random.Random(rng_seed)
     n_target = int((len(samples)) * easy_neg_multiplier)
     all_entities = sorted(kg.entities)
@@ -133,8 +110,7 @@ def generate_samples(
                 continue
             r = predicate_to_rule[pred]
             if ent in by_pred.get(r.antecedent_concept, set()):
-                # Antecedent satisfied -> not really an "easy" negative;
-                # would be a stable-model positive. Skip.
+                # Antecedent satisfied: would be a stable-model positive, not easy negative.
                 continue
             candidates.append(pair)
     rng.shuffle(candidates)

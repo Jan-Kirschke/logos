@@ -1,17 +1,4 @@
-"""On-demand LNN inference for a single (entity, predicate) pair.
-
-The training loop builds a Dataset that materializes sequences for each
-Sample. For orchestrator use we want the same sequence-building logic
-but on demand, without going through a Sample/DataLoader.
-
-This module exposes:
-  - `build_sequence_for(entity_id, predicate_name, ...)` -> tensor
-  - `predict(model, entity_id, predicate_name, ...)`     -> (p, sigma)
-
-It reuses the same KuzuDB walks + LanceDB embeddings + FastEmbed
-predicate description as the training Dataset, so the model sees
-inference inputs that look just like training inputs.
-"""
+"""Single-pair LNN inference for the orchestrator. See DOCS.md 2.4.6."""
 
 from __future__ import annotations
 

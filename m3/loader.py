@@ -1,9 +1,4 @@
-"""Load YAML source files into typed Pydantic objects.
-
-The loader is intentionally strict: any malformed file or unresolved
-cross-reference fails the build. We'd rather catch problems here than
-ship a subtly broken KG to downstream consumers (Clingo, LNN training).
-"""
+"""Load YAML source files into a validated KnowledgeGraph. See DOCS.md 2.2.3."""
 
 from __future__ import annotations
 

@@ -1,15 +1,4 @@
-"""Training loop for the LNN consistency classifier.
-
-V1 goal: prove the pipeline trains. Success = the model fits the
-training set well enough that it produces correct decisions on
-positives + hard negatives.
-
-We are deliberately NOT doing held-out evaluation in V1 because the
-dataset is too small (~60 samples) for any held-out result to be
-statistically meaningful. The OOD evaluation harness arrives once the
-KG is large enough that we can carve out structurally distinct
-sub-domains.
-"""
+"""Training loop. V1 = overfit-check (no held-out). See DOCS.md 2.4.5."""
 
 from __future__ import annotations
 

@@ -1,23 +1,4 @@
-"""Materialize a KnowledgeGraph into a KuzuDB instance.
-
-The DB is a runtime *index*, not source of truth. It's rebuilt from
-YAML files via this module. Schema:
-
-  Nodes:
-    Concept(id PK, label, description)
-    Property(id PK, label, description)
-    Entity(id PK, labels[], description)
-    DefeasibleRule(id PK, strength, ab_marker, antecedent_concept,
-                   consequent_predicate, description)
-
-  Relationships:
-    SubClassOf      :: Concept -> Concept
-    InstanceOf      :: Entity -> Concept
-    HasProperty     :: Entity -> Property (sources[], confidence)
-    LacksProperty   :: Entity -> Property (sources[], confidence)
-    AbnormalFor     :: Entity -> DefeasibleRule
-    AntecedentOf    :: Concept -> DefeasibleRule  (denormalized for fast lookup)
-"""
+"""KnowledgeGraph -> KuzuDB. Embedded, read-only after build. See DOCS.md 2.2.5."""
 
 from __future__ import annotations
 
@@ -30,18 +11,13 @@ from .schema import KnowledgeGraph
 
 
 def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
-    """Build a fresh KuzuDB at db_path. Existing DB at the path is removed.
-
-    KuzuDB stores either as a single file or a directory depending on
-    version. Plus it writes sidecar files (e.g. .wal). Handle both layouts
-    and clean up sidecars.
-    """
+    """Build a fresh KuzuDB at db_path. Existing DB and its sidecars are removed."""
+    # KuzuDB stores as file or directory depending on version, plus .wal sidecars.
     if db_path.exists():
         if db_path.is_dir():
             shutil.rmtree(db_path)
         else:
             db_path.unlink()
-    # Clean up sidecar files (.wal, .shadow, etc.)
     for sidecar in db_path.parent.glob(db_path.name + ".*"):
         if sidecar.is_file():
             sidecar.unlink()
@@ -50,7 +26,6 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
     db = kuzu.Database(str(db_path))
     conn = kuzu.Connection(db)
 
-    # ---- Schema ----
     conn.execute(
         """
         CREATE NODE TABLE Concept(
@@ -119,7 +94,6 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
     conn.execute("CREATE REL TABLE AbnormalFor(FROM Entity TO DefeasibleRule)")
     conn.execute("CREATE REL TABLE AntecedentOf(FROM Concept TO DefeasibleRule)")
 
-    # ---- Nodes ----
     for c in kg.concepts.values():
         conn.execute(
             "CREATE (:Concept {id: $id, label: $label, description: $description})",
@@ -162,7 +136,6 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
             },
         )
 
-    # ---- Relationships ----
     for c in kg.concepts.values():
         for parent in c.subClassOf:
             conn.execute(

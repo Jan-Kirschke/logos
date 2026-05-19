@@ -1,23 +1,5 @@
-"""Template-based parser. NL premise -> IR.
-
-This is V1: regex templates over a small grammar of premise forms,
-intentionally narrow. The architectural promise is that the IR contract
-and the grounding interface stay stable when a fine-tuned LLM eventually
-replaces this frontend.
-
-Strict-vs-default heuristic (per plan open question):
-
-  Strict if any of:
-    - antecedent is a definitional class word     ("penguins ARE birds")
-    - both terms are taxonomy concepts            (concept -> concept)
-    - source contains "by definition", "always", "necessarily"
-
-  Defeasible otherwise. Generic plurals ("birds fly") default to defeasible.
-
-When in doubt we prefer defeasible: a wrong-strict rule causes
-incorrect monotonic inference, which is worse than a wrong-default that
-still admits future overrides.
-"""
+"""V1 template parser. See DOCS.md 2.3.3 for the supported patterns and
+strict-vs-default heuristic."""
 
 from __future__ import annotations
 

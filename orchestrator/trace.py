@@ -1,11 +1,4 @@
-"""Structured trace + Answer types for the orchestrator.
-
-Each ask() call produces a Trace with one event per pipeline step. The
-final Answer holds the user-facing verdict plus the full Trace, so the
-caller (CLI, MCP, UI) can either show the conclusion or drill into the
-reasoning. This is the audit trail that distinguishes a verified
-defeasible inference from an LLM hallucination.
-"""
+"""Trace / Verdict / Answer Pydantic types. See DOCS.md 2.5.2."""
 
 from __future__ import annotations
 

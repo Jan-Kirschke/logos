@@ -1,25 +1,5 @@
-"""The self-checking-loop pipeline.
-
-  NL question
-     |
-     v
-  parse_question           <- orchestrator/question.py
-     |
-     v
-  ground entity            <- m1/grounder.py
-  ground predicate
-     |
-     v
-  Clingo inference         <- m3/tools.query (re-used)
-     |                        symbolic verdict + reason
-     v
-  LNN consistency check    <- lnn/inference.predict
-     |                        P(consistent) + sigma
-     v
-  reconcile                <- this module
-     |
-     v
-  Answer + Trace
+"""Self-checking pipeline: parse -> ground -> clingo -> lnn -> reconcile -> Answer.
+See DOCS.md 2.5.4. Reconciler thresholds in this module's constants.
 """
 
 from __future__ import annotations
@@ -44,19 +24,17 @@ def _project_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-# LNN imports are lazy: the orchestrator works in symbolic-only mode
-# when the `lnn` optional dependency is not installed (no torch/ncps).
-# The first call to _trained_lnn() either succeeds or returns None.
+# LNN imports are lazy so the orchestrator runs without the `lnn` extra
+# installed (no torch/ncps). _trained_lnn() returns None in that case.
 _LNN_AVAILABLE: bool | None = None
 
 
 @functools.lru_cache(maxsize=1)
 def _trained_lnn():
-    """Train the LNN once per process. ~30s on CPU for the toy KG.
-    Returns None when the `lnn` extra is not installed."""
+    """Train (and cache) the LNN. Returns None if the `lnn` extra is absent."""
     global _LNN_AVAILABLE
     try:
-        from lnn.train import train as train_lnn  # noqa: PLC0415
+        from lnn.train import train as train_lnn
     except ImportError:
         _LNN_AVAILABLE = False
         return None
@@ -66,8 +44,8 @@ def _trained_lnn():
 
 
 def _lnn_predict(model, entity_id: str, asp_predicate: str):
-    """Wrapper that imports lnn.inference lazily."""
-    from lnn.inference import predict as fn  # noqa: PLC0415
+    """Lazy-import wrapper for lnn.inference.predict."""
+    from lnn.inference import predict as fn
     return fn(_project_root(), model, entity_id, asp_predicate)
 
 
@@ -75,7 +53,7 @@ def _lnn_predict(model, entity_id: str, asp_predicate: str):
 # Reconciler
 # --------------------------------------------------------------------------
 
-# Thresholds (tunable; see plan §2.5.1)
+# Reconciler thresholds. Tune here; behaviour documented in DOCS.md 2.5.3.
 LNN_CONFIDENT_HIGH = 0.7
 LNN_CONFIDENT_LOW = 0.3
 LNN_HIGH_UNCERTAINTY = 0.1
@@ -86,13 +64,7 @@ def _reconcile(
     p_consistent: float,
     sigma: float,
 ) -> tuple[str, str]:
-    """Return (flag, human-readable assessment).
-
-    Flags:
-      agreement     -- both signals point the same way
-      disagreement  -- signals point opposite ways (review needed)
-      uncertain     -- LNN is too unsure to corroborate (high sigma)
-    """
+    """Return (flag, human-readable assessment)."""
     lnn_says_consistent = p_consistent >= 0.5
     if sigma >= LNN_HIGH_UNCERTAINTY:
         return (
@@ -132,7 +104,6 @@ class Orchestrator:
     def ask(self, question: str, *, run_lnn: bool = True) -> Answer:
         trace = Trace(question=question)
 
-        # 1. Parse question
         t0 = time.perf_counter()
         parsed = parse_question(question)
         elapsed = (time.perf_counter() - t0) * 1000
@@ -160,7 +131,6 @@ class Orchestrator:
             )
         )
 
-        # 2. Ground entity + predicate
         t0 = time.perf_counter()
         ent_term = self._grounder.ground(
             parsed.entity_surface, GrounderConfig(node_type_filter="entity")
@@ -199,7 +169,6 @@ class Orchestrator:
             )
         )
 
-        # 3. Translate predicate symbol to an ASP predicate name.
         asp_predicate = self._asp_predicate_for(pred_term.symbol_id)
         if asp_predicate is None:
             trace.events.append(
@@ -215,7 +184,6 @@ class Orchestrator:
                 ent_term.symbol_id, pred_term.symbol_id,
             )
 
-        # 4. Clingo inference
         t0 = time.perf_counter()
         clingo_result = kg_tools.query(asp_predicate, entity=ent_term.symbol_id)
         elapsed = (time.perf_counter() - t0) * 1000
@@ -248,7 +216,6 @@ class Orchestrator:
             )
         )
 
-        # 5. LNN consistency check (optional, skipped if `lnn` extra unavailable)
         p_consistent: float | None = None
         sigma: float | None = None
         if run_lnn:
@@ -290,7 +257,6 @@ class Orchestrator:
                         )
                     )
 
-        # 6. Reconcile
         if p_consistent is None or sigma is None:
             flag = "uncertain"
             reconcile_msg = "LNN unavailable; symbolic verdict alone."
@@ -310,7 +276,6 @@ class Orchestrator:
             )
         )
 
-        # 7. Build the human-readable answer
         human = self._format_human_answer(
             entity=ent_term.symbol_id,
             predicate=asp_predicate,
@@ -338,15 +303,9 @@ class Orchestrator:
             trace=trace,
         )
 
-    # --------------- helpers ---------------------------------------------
-
     def _asp_predicate_for(self, symbol_id: str | None) -> str | None:
-        """Map a grounded symbol_id back to the ASP-level predicate name.
-
-        - For a defeasible_rule node, return the rule's consequent_predicate.
-        - For a property node, return has_<id>.
-        - For a concept node, return the concept id itself (e.g. bird/1).
-        """
+        """Grounded symbol_id -> ASP predicate name (rule -> consequent,
+        property -> has_<id>, concept -> id)."""
         if symbol_id is None:
             return None
         if symbol_id in self._kg.rules:

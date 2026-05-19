@@ -1,18 +1,4 @@
-"""Parse a NL yes/no question into (predicate_surface, entity_surface).
-
-V1 grammar (English + minimal German for the canonical Pinguin test):
-
-  Can <name> <verb-phrase>?     -> surface "can <verb-phrase>"
-  Does/Do <name> <pred>?        -> surface "<pred>"     (likely a rule name)
-  Is <name> a <concept>?        -> surface "<concept>"
-  Has/Have <name> <property>?   -> surface "<property>"
-  Kann <name> <verb>?           -> German -> English verb, surface "can <verb>"
-  Fliegt <name>?                -> surface "can fly"
-
-Surface strings are intentionally close to the lexicon keys the grounder
-knows ('can fly', 'can_fly', 'live_birth' map to the corresponding rule
-nodes via the M3 LanceDB index and M1 lexicon).
-"""
+"""NL yes/no question -> (predicate_surface, entity_surface). See DOCS.md 2.5.1."""
 
 from __future__ import annotations
 

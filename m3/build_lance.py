@@ -1,19 +1,4 @@
-"""Materialize KG node embeddings into LanceDB.
-
-Schema of the `nodes` table:
-    node_id    string  primary identifier (matches KuzuDB Entity.id / Concept.id / Property.id)
-    node_type  string  "concept" | "property" | "entity"
-    text       string  the rendered description that was embedded
-    vector     fixed-size list<float32, 384>  the embedding
-
-The `vector` column is what LanceDB searches against. Other columns are
-returned alongside hits so callers can resolve back to the KG.
-
-Building creates a new dataset at db_path; an existing dataset at the
-same path is dropped. Lance datasets are versioned at the file system
-level (Time Travel) -- so callers can pin a particular materialization
-when training the LNN.
-"""
+"""KG embeddings -> LanceDB table `nodes(node_id, node_type, text, vector)`. DOCS.md 2.2.6."""
 
 from __future__ import annotations
 

@@ -1,20 +1,4 @@
-"""Grounding: surface term -> KG node id.
-
-Two-stage policy (per plan section 5):
-
-  1. Exact lexicon match -- if the surface text matches a known KG
-     label or alias (case-folded), return that node directly with
-     confidence 1.0. Cheap, deterministic, no embeddings needed.
-
-  2. Embedding similarity via LanceDB. The top hit must beat both
-     `min_confidence` and the runner-up by `margin` to be considered
-     unambiguous. Otherwise we return the top candidates and let the
-     caller decide.
-
-The grounder is intentionally context-free in V1 -- it takes only a
-surface term. A later iteration will pass surrounding-sentence context
-to disambiguate cases like "Vogel" (bird / surname).
-"""
+"""Surface term -> KG node id. Lexicon (exact + plural fallback) then LanceDB. DOCS.md 2.3.2."""
 
 from __future__ import annotations
 

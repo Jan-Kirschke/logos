@@ -1,13 +1,4 @@
-"""Round-trip verification: YAML -> materialized ASP -> Clingo -> spike invariants.
-
-If this passes, it proves that the YAML representation captures the same
-defeasible-logic content as the hand-written spike. That's our guarantee
-that we haven't lost semantics in the YAML -> ASP translation.
-
-The verification also doubles as a KuzuDB sanity check: a couple of
-Cypher queries confirm that the graph is queryable and returns the
-expected subclass/exception structure.
-"""
+"""Round-trip verify: YAML -> ASP / KuzuDB / LanceDB all behave correctly. DOCS.md 2.2.8."""
 
 from __future__ import annotations
 

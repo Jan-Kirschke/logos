@@ -1,21 +1,4 @@
-"""Text rendering and embedding for KG nodes.
-
-The grounding problem (see plan.md §5) requires that M1's symbol tokens
-can find their corresponding KG nodes. We solve it by:
-
-  1. Rendering each node into a canonical text description.
-  2. Embedding that description with a sentence model.
-  3. Storing (node_id, embedding) in LanceDB.
-
-At query time, M1 emits a symbol vector; LanceDB finds the closest
-node_id. Disambiguation happens via the surrounding context.
-
-Embedding model: BAAI/bge-small-en-v1.5 (384-dim, ONNX via FastEmbed).
-Chosen because:
-  - No torch dependency (smaller install, faster cold-start)
-  - 384-dim is enough for the grounding problem at our KG scale
-  - Easy to swap for a domain-specific model later (BioBERT, etc.)
-"""
+"""Text rendering + BGE-small embeddings for KG nodes. See DOCS.md 2.2.6."""
 
 from __future__ import annotations
 
@@ -135,14 +118,9 @@ def render_kg(kg: KnowledgeGraph) -> Iterator[NodeText]:
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:
-    """Embed a batch of texts with BGE-small via FastEmbed.
-
-    Returns a list of 384-dim float vectors. FastEmbed downloads the
-    ONNX model on first use (~130MB) and caches it locally.
-    """
+    """Embed texts with BGE-small via FastEmbed. Returns 384-dim float vectors.
+    First call downloads the ONNX model (~130MB) into the fastembed cache."""
     from fastembed import TextEmbedding
 
     model = TextEmbedding(model_name=EMBEDDING_MODEL)
-    # generate() returns a generator of numpy arrays; materialize as lists
-    # so the downstream Arrow conversion is straightforward.
     return [vec.tolist() for vec in model.embed(texts)]

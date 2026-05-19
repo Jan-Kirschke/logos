@@ -1,22 +1,6 @@
-"""PyTorch Dataset that turns Samples into (sequence, label) tensors.
+"""PyTorch Dataset: Samples -> (sequence, length, label) tensors. DOCS.md 2.4.3.
 
-Each sample is rendered as a fixed-length sequence of embeddings:
-
-    [ predicate_emb,
-      entity_emb,
-      walk_step_1_emb,
-      walk_step_2_emb,
-      ...
-      pad_zeros ... ]
-
-The LTC cell consumes the sequence; the final hidden state feeds the
-classifier head. Padding is at the tail and a corresponding length is
-provided so the loss can mask out the noise contribution.
-
-V1 simplification: we re-use the same FastEmbed model that materialized
-the KG (BAAI/bge-small-en-v1.5) to embed predicate descriptions on the
-fly. This guarantees the predicate embeddings live in the same space
-as the node embeddings.
+Sequence layout: [predicate_emb, entity_emb, walk_neighbor_embs..., zeros...].
 """
 
 from __future__ import annotations
@@ -105,18 +89,14 @@ class ConsistencyDataset(Dataset):
 
     def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
         s = self.samples[idx]
-        seq: list[np.ndarray] = []
+        seq: list[np.ndarray] = [self._pred_emb[s.predicate]]
 
-        # Token 0: predicate description embedding
-        seq.append(self._pred_emb[s.predicate])
-        # Token 1: entity embedding
         if s.entity in self._node_emb:
             seq.append(self._node_emb[s.entity])
         else:
             seq.append(np.zeros(self.embed_dim, dtype=np.float32))
 
-        # Tokens 2+: walk-neighbor embeddings (skip entity itself since
-        # it's already at position 1)
+        # Walk[0] is the entity itself, already added above.
         for nid in self._walks.get(s.entity, [])[1:]:
             if len(seq) >= self.config.max_seq_len:
                 break
@@ -124,7 +104,6 @@ class ConsistencyDataset(Dataset):
                 seq.append(self._node_emb[nid])
 
         real_len = len(seq)
-        # Pad with zeros
         while len(seq) < self.config.max_seq_len:
             seq.append(np.zeros(self.embed_dim, dtype=np.float32))
 

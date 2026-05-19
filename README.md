@@ -6,8 +6,12 @@ defeasible reasoner. A Liquid Neural Network sits beside the symbolic
 inference engine and flags premises that are structurally inconsistent
 with the knowledge graph.
 
-The full architecture is documented in the plan file at
-`~/.claude/plans/rolle-du-bist-ein-distributed-dawn.md`.
+**Where to look:**
+- **[DOCS.md](DOCS.md)** -- methodology, per-module function reference,
+  development guide, glossary. Start here when you want to *modify* code.
+- This README -- setup + status + a quick tour. Start here on a fresh clone.
+- `~/.claude/plans/rolle-du-bist-ein-distributed-dawn.md` -- the full
+  architectural plan with design-decision rationale and pushback notes.
 
 ## Status
 

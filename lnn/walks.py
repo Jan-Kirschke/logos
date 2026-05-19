@@ -1,15 +1,4 @@
-"""Random / deterministic walks over the KuzuDB graph.
-
-For each entity, we produce an ordered sequence of node_ids that
-encodes its structural context. The sequence is what gets fed to the
-LTC cell, with each node_id resolved to its embedding via LanceDB.
-
-For V1 we use a deterministic walk: BFS up the taxonomy + neighborhood
-properties + rule annotations. This makes the training data
-reproducible and easy to debug. Stochastic walks become useful when
-the KG is large enough that exhaustive context exceeds the context
-window.
-"""
+"""Deterministic structural walks over KuzuDB -> ordered node_id sequence. DOCS.md 2.4.1."""
 
 from __future__ import annotations
 
@@ -45,7 +34,6 @@ def walk_for_entity(
     """
     nodes: list[str] = [entity_id]
 
-    # 1. The entity's direct class
     rows = conn.execute(
         """
         MATCH (e:Entity {id: $eid})-[:InstanceOf]->(c:Concept)
@@ -59,7 +47,6 @@ def walk_for_entity(
     if direct_class:
         nodes.append(direct_class)
 
-        # 2. Taxonomy ancestors via SubClassOf*
         if config.taxonomy_depth > 0:
             ancestors_q = conn.execute(
                 f"""
@@ -74,7 +61,6 @@ def walk_for_entity(
             ancestors.sort()
             nodes.extend(ancestors)
 
-        # 3. Sibling instances (other entities of the same direct class)
         if config.include_siblings:
             siblings_q = conn.execute(
                 """
@@ -90,7 +76,6 @@ def walk_for_entity(
             siblings.sort()
             nodes.extend(siblings[: config.sibling_cap])
 
-    # 4. Properties the entity has / lacks (from KuzuDB)
     if config.include_properties:
         for rel in ("HasProperty", "LacksProperty"):
             props_q = conn.execute(
@@ -106,7 +91,6 @@ def walk_for_entity(
             props.sort()
             nodes.extend(props)
 
-    # 5. Rules this entity is abnormal for
     if config.include_rules:
         rules_q = conn.execute(
             """
@@ -121,7 +105,6 @@ def walk_for_entity(
         rules.sort()
         nodes.extend(rules)
 
-    # 6. Dedupe while preserving order, cap at max_length
     seen: set[str] = set()
     out: list[str] = []
     for n in nodes:

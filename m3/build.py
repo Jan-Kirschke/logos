@@ -1,10 +1,6 @@
-"""End-to-end build: YAML source -> ASP program + KuzuDB index.
+"""End-to-end build: YAML -> build/program.lp + build/kg.kuzu + build/kg.lance.
 
-Usage:  python -m m3.build [project_root]
-
-Outputs:
-  <project_root>/build/program.lp   -- Clingo ASP program
-  <project_root>/build/kg.kuzu/     -- KuzuDB instance
+Usage:  uv run python -m m3.build [project_root] [--skip-vectors]
 """
 
 from __future__ import annotations

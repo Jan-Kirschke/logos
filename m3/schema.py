@@ -1,20 +1,6 @@
-"""Pydantic models for the Logos knowledge graph.
+"""Pydantic models for the KG (Concept, Property, Entity, DefeasibleRule).
 
-YAML files in /ontology, /facts, /rules are loaded through these models.
-Validation happens at load time -- the build pipeline fails loudly if a
-source file is malformed, rather than producing an inconsistent KG.
-
-Identifier conventions (so Clingo doesn't choke):
-  - lowercase ASCII identifiers, underscores only
-  - no colons or hyphens in identifiers themselves
-  - the `:` namespace prefix is split off before generating ASP
-
-Examples:
-  concept_id    = "bird"           (ASP: bird/1 predicate)
-  entity_id     = "pingu"          (ASP: pingu term)
-  property_id   = "swims"          (used in hasProperty/lacksProperty)
-  rule_id       = "birds_fly"
-  ab_marker     = "ab_fly"         (must start with `ab_`)
+See DOCS.md section 2.2.2 for identifier conventions and field semantics.
 """
 
 from __future__ import annotations
@@ -25,9 +11,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-# ASP-safe identifier pattern: must start with lowercase letter, then
-# lowercase letters / digits / underscores. Clingo requires this for
-# constant and predicate names; we enforce it at load time.
 _ASP_IDENT = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -41,11 +24,7 @@ def _check_ident(value: str, field_name: str) -> str:
 
 
 class Concept(BaseModel):
-    """A class in the taxonomy, e.g. 'bird', 'penguin', 'mammal'.
-
-    subClassOf encodes the taxonomy edges that ASP will materialize as
-    rules like:  bird(X) :- penguin(X).
-    """
+    """A class in the taxonomy. subClassOf becomes ASP lift rules."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -68,7 +47,7 @@ class Concept(BaseModel):
 
 
 class Property(BaseModel):
-    """A named property that entities can have/lack (e.g. 'swims', 'flight')."""
+    """A property that entities can have/lack."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -83,11 +62,10 @@ class Property(BaseModel):
 
 
 class PropertyAssertion(BaseModel):
-    """A statement that an entity has (or lacks) a property.
+    """An entity has/lacks a property, with provenance and confidence.
 
-    The KG models both hasProperty and lacksProperty as first-class facts
-    so that closed-world assumption doesn't sneak in. Lacking flight is
-    different from "we don't know whether it flies."
+    hasProperty and lacksProperty are both first-class to avoid relying
+    on closed-world assumption -- lacking flight differs from unknown flight.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -111,15 +89,7 @@ class PropertyAssertion(BaseModel):
 
 
 class Entity(BaseModel):
-    """A concrete entity, e.g. pingu (a particular penguin).
-
-    `instanceOf` is the entity's direct class. Transitive parents are
-    derived via Concept.subClassOf at materialization time.
-
-    `abnormalFor` lists the defeasible rules for which this entity is
-    a known exception. Each entry must match a DefeasibleRule.id and
-    produces an `ab_marker(entity)` fact in the ASP program.
-    """
+    """A concrete entity. abnormalFor lists rules this entity is an exception to."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -150,14 +120,7 @@ class Entity(BaseModel):
 
 
 class DefeasibleRule(BaseModel):
-    """A default rule with an exception marker.
-
-    Materialized in ASP as:
-       <consequent>(X) :- <antecedent_concept>(X), not <ab_marker>(X).
-
-    Plus, for each entity E that lists this rule in `abnormalFor`:
-       <ab_marker>(E).
-    """
+    """A default rule. Materializes to: consequent(X) :- antecedent(X), not ab_marker(X)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -177,17 +140,15 @@ class DefeasibleRule(BaseModel):
     @field_validator("ab_marker")
     @classmethod
     def _ab_marker_prefixed(cls, v: str) -> str:
+        # ab_ prefix makes the exception semantics visible in generated ASP.
         _check_ident(v, "DefeasibleRule.ab_marker")
         if not v.startswith("ab_"):
-            raise ValueError(
-                f"ab_marker={v!r} must start with 'ab_' to make exception "
-                "semantics visible in the ASP program"
-            )
+            raise ValueError(f"ab_marker={v!r} must start with 'ab_'")
         return v
 
 
 class KnowledgeGraph(BaseModel):
-    """The whole materialized KG, ready for inference and querying."""
+    """The whole loaded KG. Use validate_references() to check cross-links."""
 
     model_config = ConfigDict(extra="forbid")
 

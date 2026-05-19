@@ -1,13 +1,6 @@
-"""End-to-end smoke test: the canonical Pinguin test through the full pipeline.
+"""End-to-end orchestrator smoke (Pinguin test, EN+DE, 8 cases).
 
-Verifies that:
-  - The German Pinguin test ("Kann Pingu fliegen?") produces the right
-    "No, blocked by ab_fly" answer.
-  - The same question for a sparrow produces "Yes, default fires".
-  - LNN agrees with Clingo on the cases it was trained on
-    (overfit territory; we expect 100% agreement here).
-  - Out-of-grammar questions return a structured ungrounded answer
-    rather than crashing.
+Run as:  uv run python -m orchestrator.smoketest
 """
 
 from __future__ import annotations

@@ -1,12 +1,7 @@
-"""FastMCP server exposing the Logos KG to AI agents.
+"""MCP server (stdio) wrapping m3/tools.py.
 
-Run as:  python -m m3.mcp_server
-
-The server speaks stdio (default MCP transport), so an MCP client like
-Claude Code can launch it directly. See README for the client config.
-
-This is a thin wrapper around m3/tools.py -- all the real logic lives
-there and is unit-testable without MCP.
+Run as:  uv run python -m m3.mcp_server
+See README for Claude Code integration. DOCS.md 2.2.9.
 """
 
 from __future__ import annotations
