@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "logos-kg": {
+      "command": "python",
+      "args": ["-m", "m3.mcp_server"],
+      "cwd": "REPLACE_WITH_ABSOLUTE_PATH_TO_LOGOS_REPO"
+    }
+  }
+}

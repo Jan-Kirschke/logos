@@ -16,7 +16,7 @@ The full architecture is documented in the plan file at
 | **Spike 0** — Defeasible-logic validation (Clingo only) | done; see `spike/` |
 | **M3 V1 core** — YAML source -> ASP + KuzuDB materializer | done; see `m3/`, run `python -m m3.verify` |
 | **M3 V1 vectors** — LanceDB embedding layer (BGE-small via FastEmbed) | done; grounding queries verified |
-| **M3 V1 MCP** — Agent-facing MCP server | not started |
+| **M3 V1 MCP** — Agent-facing MCP server (6 tools, FastMCP stdio) | done; smoke-tested, in-process + stdio client both work |
 | **LNN V1** — Random-walk pipeline + consistency classifier | not started |
 | **M1 V1** — Semantic parser (NL -> defeasible IR) | not started |
 | **Self-checking loop V1** — Orchestrator + Pinguin test end-to-end | not started |
@@ -45,6 +45,45 @@ python -m m3.verify                # rebuild + spike invariants + KuzuDB + Lance
 
 First run of `m3.build` downloads the BGE-small ONNX model (~130MB) from
 HuggingFace into a fastembed cache; later runs reuse it.
+
+## Agent integration (MCP server)
+
+After building, you can expose the KG to AI agents via the MCP server:
+
+```
+python -m m3.mcp_server         # speaks stdio
+python -m m3.smoketest_tools    # validate the tool implementations
+```
+
+Six tools are exposed:
+
+| Tool | Purpose |
+| --- | --- |
+| `search_kg` | Semantic search via LanceDB; the grounding entry point |
+| `get_node` | Full structured detail for any node by id |
+| `list_concepts` | Concept hierarchy (parent -> children, root list) |
+| `list_rules` | All defeasible rules + known exceptions |
+| `query` | Run Clingo inference; e.g. `query("can_fly", "pingu")` returns `holds=false` with a natural-language reason |
+| `query_cypher` | Read-only Cypher pass-through against the KuzuDB graph (writes blocked) |
+
+### Registering with Claude Code
+
+Add to your `.claude/.mcp.json` (project) or `~/.claude/.mcp.json` (global):
+
+```json
+{
+  "mcpServers": {
+    "logos-kg": {
+      "command": "python",
+      "args": ["-m", "m3.mcp_server"],
+      "cwd": "/absolute/path/to/logos"
+    }
+  }
+}
+```
+
+After restart, the agent can call `logos-kg.search_kg`, `logos-kg.query`,
+etc. directly. A sample config lives at `.mcp.json.example`.
 
 ## Decisions locked in
 
