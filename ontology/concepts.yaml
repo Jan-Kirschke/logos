@@ -1,0 +1,57 @@
+# Concept hierarchy for the bird/animal demo domain.
+# Each concept becomes an ASP unary predicate; subClassOf produces
+# transitive lifting rules (e.g. bird(X) :- penguin(X).).
+
+- id: animal
+  label: Animal
+  description: Any biological organism in the kingdom Animalia.
+
+- id: bird
+  label: Bird
+  subClassOf: [animal]
+  description: A warm-blooded egg-laying vertebrate with feathers.
+
+- id: mammal
+  label: Mammal
+  subClassOf: [animal]
+
+# Bird subtypes
+- id: sparrow
+  label: Sparrow
+  subClassOf: [bird]
+
+- id: penguin
+  label: Penguin
+  subClassOf: [bird]
+  description: Flightless aquatic bird of the Spheniscidae family.
+
+- id: ostrich
+  label: Ostrich
+  subClassOf: [bird]
+
+- id: kiwi
+  label: Kiwi
+  subClassOf: [bird]
+
+- id: eagle
+  label: Eagle
+  subClassOf: [bird]
+
+- id: robin
+  label: Robin
+  subClassOf: [bird]
+
+# Mammal subtypes
+- id: platypus
+  label: Platypus
+  subClassOf: [mammal]
+  description: Monotreme; egg-laying mammal, exception to live-birth default.
+
+- id: bat
+  label: Bat
+  subClassOf: [mammal]
+  description: Mammal that flies. Exception to the mammal-non-flight default.
+
+- id: dog
+  label: Dog
+  subClassOf: [mammal]

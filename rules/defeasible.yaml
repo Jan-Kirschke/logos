@@ -1,0 +1,19 @@
+# Defeasible rules. Each materializes in ASP as:
+#   <consequent>(X) :- <antecedent_concept>(X), not <ab_marker>(X).
+# Plus ab_marker facts for any entity that lists this rule in abnormalFor.
+
+- id: birds_fly
+  strength: default
+  antecedent_concept: bird
+  ab_marker: ab_fly
+  consequent_predicate: can_fly
+  description: Birds typically fly.
+  sources: [ornithology_handbook]
+
+- id: mammals_live_birth
+  strength: default
+  antecedent_concept: mammal
+  ab_marker: ab_live_birth
+  consequent_predicate: live_birth
+  description: Mammals typically give live birth.
+  sources: [mammalogy_basics]

@@ -14,7 +14,9 @@ The full architecture is documented in the plan file at
 | Module | Status |
 | --- | --- |
 | **Spike 0** — Defeasible-logic validation (Clingo only) | done; see `spike/` |
-| **M3 V1** — File-first knowledge graph + KuzuDB index | not started |
+| **M3 V1 core** — YAML source -> ASP + KuzuDB materializer | done; see `m3/`, run `python -m m3.verify` |
+| **M3 V1 vectors** — LanceDB embedding layer | not started |
+| **M3 V1 MCP** — Agent-facing MCP server | not started |
 | **LNN V1** — Random-walk pipeline + consistency classifier | not started |
 | **M1 V1** — Semantic parser (NL -> defeasible IR) | not started |
 | **Self-checking loop V1** — Orchestrator + Pinguin test end-to-end | not started |
@@ -24,8 +26,20 @@ The full architecture is documented in the plan file at
 
 ```
 logos/
-  spike/        Foundational logic validation (this is done)
-  ...           Future modules will sit here
+  ontology/     Concept hierarchy, properties (YAML, agent-readable)
+  facts/        Concrete entities (YAML)
+  rules/        Defeasible rules (YAML)
+  m3/           Loader, materializers (ASP + KuzuDB), verification
+  spike/        Foundational defeasible-logic validation (done)
+  build/        Materialized runtime artifacts (gitignored, regenerable)
+```
+
+## Build & verify
+
+```
+pip install -r requirements.txt
+python -m m3.build       # YAML -> build/program.lp + build/kg.kuzu
+python -m m3.verify      # rebuild + run spike invariants + KuzuDB queries
 ```
 
 ## Decisions locked in

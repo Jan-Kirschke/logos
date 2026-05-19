@@ -1,0 +1,77 @@
+# Concrete animal entities. Same individuals as in the spike, plus a
+# few extras to demonstrate hasProperty / lacksProperty.
+
+# --- Birds that fly via the default rule ---
+- id: tweety
+  labels: [Tweety, "Tweety the Sparrow"]
+  instanceOf: sparrow
+
+- id: eddie
+  labels: [Eddie]
+  instanceOf: eagle
+
+- id: rocky
+  labels: [Rocky]
+  instanceOf: robin
+
+# --- Birds that are exceptions to the flight default ---
+- id: pingu
+  labels: [Pingu, Pinguin]
+  instanceOf: penguin
+  abnormalFor: [birds_fly]
+  hasProperty:
+    - property: swims
+      sources: [wikipedia, britannica]
+      confidence: 0.99
+  lacksProperty:
+    - property: flight_ability
+      sources: [ornithology_handbook]
+      confidence: 0.99
+
+- id: strauss
+  labels: [Strauss, Ostrich]
+  instanceOf: ostrich
+  abnormalFor: [birds_fly]
+  lacksProperty:
+    - property: flight_ability
+      sources: [ornithology_handbook]
+
+- id: kira
+  labels: [Kira]
+  instanceOf: kiwi
+  abnormalFor: [birds_fly]
+  lacksProperty:
+    - property: flight_ability
+      sources: [ornithology_handbook]
+
+# --- Mammals ---
+- id: perry
+  labels: [Perry, Schnabeltier]
+  instanceOf: platypus
+  abnormalFor: [mammals_live_birth]
+  hasProperty:
+    - property: lays_eggs
+      sources: [monotreme_research]
+
+- id: batman
+  labels: [Batman]
+  instanceOf: bat
+  hasProperty:
+    - property: flight_ability
+      sources: [chiroptera_basics]
+  # Bats are mammals that fly. Cross-default handling (bats override the
+  # mammal-non-flight default) requires a richer rule schema; deferred
+  # to M3 V2. For now, batman just has the flight_ability property.
+
+- id: rex
+  labels: [Rex]
+  instanceOf: dog
+
+# --- A bird whose species is not recorded ---
+- id: mystery_bird
+  labels: ["Mystery Bird"]
+  instanceOf: bird
+  description: |
+    An entity known only to be a bird, with no recorded species. Useful
+    test case: with no ab_fly marker, the default rule should still fire
+    and derive can_fly(mystery_bird).

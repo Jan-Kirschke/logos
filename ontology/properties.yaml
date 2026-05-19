@@ -1,0 +1,11 @@
+# Properties that can be asserted about entities via hasProperty / lacksProperty.
+
+- id: flight_ability
+  label: ability to fly
+  description: Whether the entity is physically capable of sustained flight.
+
+- id: swims
+  label: ability to swim
+
+- id: lays_eggs
+  label: lays eggs (rather than live birth)
