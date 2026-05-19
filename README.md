@@ -15,7 +15,7 @@ The full architecture is documented in the plan file at
 | --- | --- |
 | **Spike 0** — Defeasible-logic validation (Clingo only) | done; see `spike/` |
 | **M3 V1 core** — YAML source -> ASP + KuzuDB materializer | done; see `m3/`, run `python -m m3.verify` |
-| **M3 V1 vectors** — LanceDB embedding layer | not started |
+| **M3 V1 vectors** — LanceDB embedding layer (BGE-small via FastEmbed) | done; grounding queries verified |
 | **M3 V1 MCP** — Agent-facing MCP server | not started |
 | **LNN V1** — Random-walk pipeline + consistency classifier | not started |
 | **M1 V1** — Semantic parser (NL -> defeasible IR) | not started |
@@ -38,9 +38,13 @@ logos/
 
 ```
 pip install -r requirements.txt
-python -m m3.build       # YAML -> build/program.lp + build/kg.kuzu
-python -m m3.verify      # rebuild + run spike invariants + KuzuDB queries
+python -m m3.build                 # YAML -> build/program.lp + build/kg.kuzu + build/kg.lance
+python -m m3.build --skip-vectors  # same, but skip embedding step (faster iteration)
+python -m m3.verify                # rebuild + spike invariants + KuzuDB + LanceDB checks
 ```
+
+First run of `m3.build` downloads the BGE-small ONNX model (~130MB) from
+HuggingFace into a fastembed cache; later runs reuse it.
 
 ## Decisions locked in
 

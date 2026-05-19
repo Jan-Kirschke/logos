@@ -19,6 +19,8 @@ import clingo
 import kuzu
 
 from .build import build
+from .build_lance import open_table
+from .embed import embed_texts
 
 
 @dataclass
@@ -158,6 +160,87 @@ def _check_kuzu(db_path: Path) -> tuple[bool, list[str]]:
     return (len(failures) == 0), failures
 
 
+def _check_lance(db_path: Path) -> tuple[bool, list[str]]:
+    """Grounding checks: natural-language queries should pull KG nodes that
+    are semantically related, treating concept and corresponding entity as
+    equivalent hits (either is acceptable -- grounding succeeds either way).
+    """
+    print("=" * 72)
+    print("LanceDB sanity: semantic search must ground reasonable queries")
+    print("=" * 72)
+    print()
+
+    table = open_table(db_path)
+    failures: list[str] = []
+
+    def run_check(
+        label: str,
+        query: str,
+        expected_groups: list[set[str]],
+        min_groups: int,
+        k: int = 8,
+    ) -> None:
+        """Each group is a set of synonym/equivalent node_ids; passing
+        requires at least `min_groups` groups to have at least one
+        representative in the top-k.
+        """
+        [vec] = embed_texts([query])
+        hits = (
+            table.search(vec)
+            .limit(k)
+            .select(["node_id", "node_type", "text"])
+            .to_list()
+        )
+        top_ids = [h["node_id"] for h in hits]
+        top_set = set(top_ids)
+
+        groups_hit = sum(1 for grp in expected_groups if grp & top_set)
+        ok = groups_hit >= min_groups
+        mark = "PASS" if ok else "FAIL"
+        print(f"  {mark}  query = {query!r}")
+        print(
+            f"        expect >= {min_groups} of {len(expected_groups)} groups in top-{k}: "
+            f"{[sorted(g) for g in expected_groups]}"
+        )
+        print(f"        got top-{k}: {top_ids}")
+        print(f"        groups hit = {groups_hit}/{len(expected_groups)}")
+        if not ok:
+            failures.append(
+                f"{label}: only {groups_hit}/{min_groups} expected groups in top-{k}"
+            )
+        print()
+
+    # 1. Flightless birds query: must find at least 2 of penguin/ostrich/kiwi.
+    run_check(
+        "Flightless bird query -> known flightless species",
+        query="a flightless bird that cannot fly",
+        expected_groups=[
+            {"penguin", "pingu"},
+            {"ostrich", "strauss"},
+            {"kiwi", "kira"},
+        ],
+        min_groups=2,
+    )
+
+    # 2. Egg-laying mammal -> platypus (concept or entity).
+    run_check(
+        "Egg-laying mammal -> platypus",
+        query="a mammal that lays eggs instead of giving live birth",
+        expected_groups=[{"platypus", "perry"}],
+        min_groups=1,
+    )
+
+    # 3. Eagle (bird of prey) -> eagle/eddie.
+    run_check(
+        "Eagle query -> eagle concept or instance",
+        query="a large bird of prey, an eagle",
+        expected_groups=[{"eagle", "eddie"}],
+        min_groups=1,
+    )
+
+    return (len(failures) == 0), failures
+
+
 def main() -> int:
     project_root = Path(__file__).resolve().parent.parent
 
@@ -167,21 +250,23 @@ def main() -> int:
 
     asp_ok, asp_failures = _check_asp(project_root / "build" / "program.lp")
     kuzu_ok, kuzu_failures = _check_kuzu(project_root / "build" / "kg.kuzu")
+    lance_ok, lance_failures = _check_lance(project_root / "build" / "kg.lance")
 
     print("=" * 72)
     print("M3 V1 ROUND-TRIP VERDICT")
     print("=" * 72)
-    if asp_ok and kuzu_ok:
+    if asp_ok and kuzu_ok and lance_ok:
         print("ALL CHECKS PASS.")
         print()
         print("Validated:")
         print("  - YAML source files load into a typed, cross-referenced KG.")
         print("  - Materialized ASP program reproduces spike behavior.")
         print("  - KuzuDB index is queryable via Cypher, returns expected structure.")
+        print("  - LanceDB vector layer grounds natural-language queries to KG nodes.")
         return 0
     else:
         print("FAILURES:")
-        for f in (*asp_failures, *kuzu_failures):
+        for f in (*asp_failures, *kuzu_failures, *lance_failures):
             print(f"  - {f}")
         return 1
 
