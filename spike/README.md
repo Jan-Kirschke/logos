@@ -24,9 +24,12 @@ further investment.
 ## How to run
 
 ```
-pip install -r requirements.txt
-python run_spike.py
+uv sync                       # installs core deps (clingo is in core)
+uv run python run_spike.py
 ```
+
+(Or use the local `requirements.txt` here for a one-off `pip install`
+if you prefer not to set up uv just for the spike.)
 
 Expected output: 11 PASS lines and `ALL SPIKES PASS` at the bottom.
 

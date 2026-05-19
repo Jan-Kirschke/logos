@@ -32,10 +32,6 @@ from m1.grounder import Grounder, GrounderConfig, default_grounder
 from m3 import tools as kg_tools
 from m3.loader import load_kg
 
-from lnn.inference import predict as lnn_predict
-from lnn.model import LiquidConsistencyClassifier
-from lnn.train import train as train_lnn
-
 from .question import ParsedQuestion, parse_question
 from .trace import Answer, Trace, TraceEvent, Verdict
 
@@ -48,15 +44,31 @@ def _project_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+# LNN imports are lazy: the orchestrator works in symbolic-only mode
+# when the `lnn` optional dependency is not installed (no torch/ncps).
+# The first call to _trained_lnn() either succeeds or returns None.
+_LNN_AVAILABLE: bool | None = None
+
+
 @functools.lru_cache(maxsize=1)
-def _trained_lnn() -> LiquidConsistencyClassifier:
-    """Train the LNN once per process. ~30s on CPU for the toy KG."""
-    model, _ds, _samples, outcome = train_lnn(_project_root())
-    if outcome.final_train_accuracy < 0.9:
-        # We trained but the model never fit -- pipeline degraded mode.
-        # Continue, but the orchestrator will be more conservative.
-        pass
+def _trained_lnn():
+    """Train the LNN once per process. ~30s on CPU for the toy KG.
+    Returns None when the `lnn` extra is not installed."""
+    global _LNN_AVAILABLE
+    try:
+        from lnn.train import train as train_lnn  # noqa: PLC0415
+    except ImportError:
+        _LNN_AVAILABLE = False
+        return None
+    _LNN_AVAILABLE = True
+    model, _ds, _samples, _outcome = train_lnn(_project_root())
     return model
+
+
+def _lnn_predict(model, entity_id: str, asp_predicate: str):
+    """Wrapper that imports lnn.inference lazily."""
+    from lnn.inference import predict as fn  # noqa: PLC0415
+    return fn(_project_root(), model, entity_id, asp_predicate)
 
 
 # --------------------------------------------------------------------------
@@ -236,38 +248,47 @@ class Orchestrator:
             )
         )
 
-        # 5. LNN consistency check
+        # 5. LNN consistency check (optional, skipped if `lnn` extra unavailable)
         p_consistent: float | None = None
         sigma: float | None = None
         if run_lnn:
             t0 = time.perf_counter()
-            try:
-                model = _trained_lnn()
-                p_consistent, sigma = lnn_predict(
-                    _project_root(), model, ent_term.symbol_id, asp_predicate
-                )
-                elapsed = (time.perf_counter() - t0) * 1000
+            model = _trained_lnn()
+            if model is None:
                 trace.events.append(
                     TraceEvent(
                         step="lnn",
-                        summary=f"P(consistent)={p_consistent:.3f}, sigma={sigma:.3f}",
-                        detail={
-                            "p_consistent": p_consistent,
-                            "sigma": sigma,
-                            "entity": ent_term.symbol_id,
-                            "predicate": asp_predicate,
-                        },
-                        duration_ms=elapsed,
+                        summary="LNN extra not installed; running in symbolic-only mode",
+                        ok=True,
                     )
                 )
-            except Exception as exc:
-                trace.events.append(
-                    TraceEvent(
-                        step="lnn",
-                        summary=f"LNN inference failed: {type(exc).__name__}: {exc}",
-                        ok=False,
+            else:
+                try:
+                    p_consistent, sigma = _lnn_predict(
+                        model, ent_term.symbol_id, asp_predicate
                     )
-                )
+                    elapsed = (time.perf_counter() - t0) * 1000
+                    trace.events.append(
+                        TraceEvent(
+                            step="lnn",
+                            summary=f"P(consistent)={p_consistent:.3f}, sigma={sigma:.3f}",
+                            detail={
+                                "p_consistent": p_consistent,
+                                "sigma": sigma,
+                                "entity": ent_term.symbol_id,
+                                "predicate": asp_predicate,
+                            },
+                            duration_ms=elapsed,
+                        )
+                    )
+                except Exception as exc:
+                    trace.events.append(
+                        TraceEvent(
+                            step="lnn",
+                            summary=f"LNN inference failed: {type(exc).__name__}: {exc}",
+                            ok=False,
+                        )
+                    )
 
         # 6. Reconcile
         if p_consistent is None or sigma is None:

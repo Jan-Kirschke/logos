@@ -37,13 +37,29 @@ logos/
   build/        Materialized runtime artifacts (gitignored, regenerable)
 ```
 
-## Build & verify
+## Setup
+
+The project uses [uv](https://docs.astral.sh/uv/) for dependency
+management. Lockfile (`uv.lock`) is committed for reproducible installs.
 
 ```
-pip install -r requirements.txt
-python -m m3.build                 # YAML -> build/program.lp + build/kg.kuzu + build/kg.lance
-python -m m3.build --skip-vectors  # same, but skip embedding step (faster iteration)
-python -m m3.verify                # rebuild + spike invariants + KuzuDB + LanceDB checks
+uv sync --all-extras    # full install: M3 + M1 + LNN + dev tools
+uv sync                 # core install: M3 + M1 + orchestrator in
+                        # symbolic-only mode (skips torch + ncps)
+```
+
+Optional groups:
+  - `lnn`: torch + ncps (~2GB; required for the LNN consistency check
+    and training; the orchestrator gracefully degrades without it)
+  - `dev`: pytest + ruff
+  - `m4`: reserved for the second-brain layer (currently empty)
+
+Run any command in the uv-managed virtualenv via `uv run`:
+
+```
+uv run python -m m3.build                 # YAML -> build/program.lp + build/kg.kuzu + build/kg.lance
+uv run python -m m3.build --skip-vectors  # same, skip embedding step (faster iteration)
+uv run python -m m3.verify                # rebuild + spike invariants + KuzuDB + LanceDB checks
 ```
 
 First run of `m3.build` downloads the BGE-small ONNX model (~130MB) from
@@ -54,8 +70,8 @@ HuggingFace into a fastembed cache; later runs reuse it.
 After building, you can expose the KG to AI agents via the MCP server:
 
 ```
-python -m m3.mcp_server         # speaks stdio
-python -m m3.smoketest_tools    # validate the tool implementations
+uv run python -m m3.mcp_server         # speaks stdio
+uv run python -m m3.smoketest_tools    # validate the tool implementations
 ```
 
 Six tools are exposed:
@@ -96,8 +112,8 @@ parallel signal -- it *never* overrides Clingo, only flags premises that
 look musterfremd.
 
 ```
-python -m lnn.samples       # see what training samples are generated
-python -m lnn.smoketest     # build (if needed) + train + overfit check
+uv run python -m lnn.samples       # see what training samples are generated
+uv run python -m lnn.smoketest     # build (if needed) + train + overfit check
 ```
 
 V1 caveats:
@@ -116,7 +132,7 @@ contract (`m1/ir.py`) and grounder (`m1/grounder.py`) are designed to
 remain stable across that swap.
 
 ```
-python -m m1.smoketest   # 9 test cases covering defeasible, strict,
+uv run python -m m1.smoketest   # 9 test cases covering defeasible, strict,
                          # facts, properties, ungrounded, unrecognized
 ```
 
@@ -142,7 +158,7 @@ grounded, evaluated by Clingo, double-checked by the LNN, then
 reconciled into a single `Answer` with a structured `Trace`.
 
 ```
-python -m orchestrator.smoketest   # Pinguin test (EN+DE), 8 cases
+uv run python -m orchestrator.smoketest   # Pinguin test (EN+DE), 8 cases
 ```
 
 ```python
