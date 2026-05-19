@@ -75,3 +75,75 @@
     An entity known only to be a bird, with no recorded species. Useful
     test case: with no ab_fly marker, the default rule should still fire
     and derive can_fly(mystery_bird).
+
+# ----------------------------------------------------------------------
+# Extra entities so the LNN training set is non-trivially sized.
+# These are deliberately repetitive within each species so the model
+# sees several examples of the same class structure.
+# ----------------------------------------------------------------------
+
+# Sparrows (default: can fly)
+- id: jack
+  instanceOf: sparrow
+- id: jill
+  instanceOf: sparrow
+- id: chirpy
+  instanceOf: sparrow
+
+# Eagles
+- id: aquila
+  instanceOf: eagle
+- id: spirit
+  instanceOf: eagle
+
+# Robins
+- id: ruby
+  instanceOf: robin
+- id: redbreast
+  instanceOf: robin
+
+# Penguins (exceptions to birds_fly)
+- id: emperor
+  instanceOf: penguin
+  abnormalFor: [birds_fly]
+- id: gentoo
+  instanceOf: penguin
+  abnormalFor: [birds_fly]
+- id: rockhopper
+  instanceOf: penguin
+  abnormalFor: [birds_fly]
+
+# Ostriches (exceptions to birds_fly)
+- id: big_bird
+  instanceOf: ostrich
+  abnormalFor: [birds_fly]
+- id: speedy
+  instanceOf: ostrich
+  abnormalFor: [birds_fly]
+
+# Kiwis (exceptions to birds_fly)
+- id: kiwifruit
+  instanceOf: kiwi
+  abnormalFor: [birds_fly]
+- id: kiwiwi
+  instanceOf: kiwi
+  abnormalFor: [birds_fly]
+
+# Dogs (mammals, default: live birth, can't fly)
+- id: buddy
+  instanceOf: dog
+- id: max
+  instanceOf: dog
+- id: bella
+  instanceOf: dog
+
+# Platypus (mammal exception to live_birth)
+- id: oscar
+  instanceOf: platypus
+  abnormalFor: [mammals_live_birth]
+
+# Bats (mammals, default: live birth, but cross-default for flight)
+- id: dracula
+  instanceOf: bat
+- id: vespera
+  instanceOf: bat

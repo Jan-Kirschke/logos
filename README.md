@@ -17,7 +17,7 @@ The full architecture is documented in the plan file at
 | **M3 V1 core** — YAML source -> ASP + KuzuDB materializer | done; see `m3/`, run `python -m m3.verify` |
 | **M3 V1 vectors** — LanceDB embedding layer (BGE-small via FastEmbed) | done; grounding queries verified |
 | **M3 V1 MCP** — Agent-facing MCP server (6 tools, FastMCP stdio) | done; smoke-tested, in-process + stdio client both work |
-| **LNN V1** — Random-walk pipeline + consistency classifier | not started |
+| **LNN V1** — Random-walk pipeline + LTC consistency classifier | done; overfit smoke-test passes (60 samples, 100% train acc) |
 | **M1 V1** — Semantic parser (NL -> defeasible IR) | not started |
 | **Self-checking loop V1** — Orchestrator + Pinguin test end-to-end | not started |
 | **Hybrid V1** — LNN-Clingo reconciler | not started |
@@ -29,7 +29,8 @@ logos/
   ontology/     Concept hierarchy, properties (YAML, agent-readable)
   facts/        Concrete entities (YAML)
   rules/        Defeasible rules (YAML)
-  m3/           Loader, materializers (ASP + KuzuDB), verification
+  m3/           Loader, materializers (ASP + KuzuDB + LanceDB), MCP server
+  lnn/          Random walks, sample gen, LTC classifier, training
   spike/        Foundational defeasible-logic validation (done)
   build/        Materialized runtime artifacts (gitignored, regenerable)
 ```
@@ -84,6 +85,26 @@ Add to your `.claude/.mcp.json` (project) or `~/.claude/.mcp.json` (global):
 
 After restart, the agent can call `logos-kg.search_kg`, `logos-kg.query`,
 etc. directly. A sample config lives at `.mcp.json.example`.
+
+## LNN consistency classifier (V1)
+
+The LTC-based classifier predicts whether a (entity, predicate) pair is
+consistent with the KG's structure. Per the architecture plan, it's a
+parallel signal -- it *never* overrides Clingo, only flags premises that
+look musterfremd.
+
+```
+python -m lnn.samples       # see what training samples are generated
+python -m lnn.smoketest     # build (if needed) + train + overfit check
+```
+
+V1 caveats:
+  - With ~30 entities and ~60 samples, the model overfits cleanly but
+    does not generalize. That's the V1 success criterion (pipeline
+    validation, not accuracy).
+  - Held-out and OOD evaluation arrives once the KG is large enough
+    that we can carve out structurally distinct sub-domains.
+  - Training is CPU-only and takes < 1 minute for 200 epochs.
 
 ## Decisions locked in
 

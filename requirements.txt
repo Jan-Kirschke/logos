@@ -5,3 +5,6 @@ fastembed>=0.8.0
 mcp>=1.27.0
 pydantic>=2.0
 PyYAML>=6.0
+# LNN layer
+torch>=2.5.0
+ncps>=1.0.0
