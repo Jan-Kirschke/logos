@@ -34,7 +34,7 @@ class NodeText:
     """A KG node with its rendered text, ready for embedding."""
 
     node_id: str
-    node_type: str  # "concept" | "property" | "entity"
+    node_type: str  # "concept" | "property" | "entity" | "defeasible_rule"
     text: str
 
 
@@ -97,6 +97,27 @@ def _render_entity(kg: KnowledgeGraph, eid: str) -> str:
     return ". ".join(parts) + "."
 
 
+def _render_rule(kg: KnowledgeGraph, rid: str) -> str:
+    """Render a DefeasibleRule so the grounder can find it from premise
+    surface text like 'can fly' or 'birds typically fly'."""
+    r = kg.rules[rid]
+    ant = kg.concepts.get(r.antecedent_concept)
+    ant_label = ant.label.lower() if ant else r.antecedent_concept
+
+    pred_human = r.consequent_predicate.replace("_", " ")
+    parts = [
+        f"rule {rid}",
+        f"default rule: {ant_label} typically {pred_human}"
+        if r.strength == "default"
+        else f"strict rule: {ant_label} {pred_human}",
+        f"consequent predicate: {r.consequent_predicate}",
+        f"exception marker: {r.ab_marker}",
+    ]
+    if r.description:
+        parts.append(r.description.strip().rstrip("."))
+    return ". ".join(parts) + "."
+
+
 def render_kg(kg: KnowledgeGraph) -> Iterator[NodeText]:
     """Render every node in the KG to its embeddable text form.
 
@@ -109,6 +130,8 @@ def render_kg(kg: KnowledgeGraph) -> Iterator[NodeText]:
         yield NodeText(pid, "property", _render_property(kg, pid))
     for eid in sorted(kg.entities):
         yield NodeText(eid, "entity", _render_entity(kg, eid))
+    for rid in sorted(kg.rules):
+        yield NodeText(rid, "defeasible_rule", _render_rule(kg, rid))
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:

@@ -18,7 +18,7 @@ The full architecture is documented in the plan file at
 | **M3 V1 vectors** — LanceDB embedding layer (BGE-small via FastEmbed) | done; grounding queries verified |
 | **M3 V1 MCP** — Agent-facing MCP server (6 tools, FastMCP stdio) | done; smoke-tested, in-process + stdio client both work |
 | **LNN V1** — Random-walk pipeline + LTC consistency classifier | done; overfit smoke-test passes (60 samples, 100% train acc) |
-| **M1 V1** — Semantic parser (NL -> defeasible IR) | not started |
+| **M1 V1** — Semantic parser (NL -> defeasible IR), template-based + grounder | done; 9/9 smoke tests pass for the supported grammar |
 | **Self-checking loop V1** — Orchestrator + Pinguin test end-to-end | not started |
 | **Hybrid V1** — LNN-Clingo reconciler | not started |
 
@@ -29,6 +29,7 @@ logos/
   ontology/     Concept hierarchy, properties (YAML, agent-readable)
   facts/        Concrete entities (YAML)
   rules/        Defeasible rules (YAML)
+  m1/           Semantic parser: IR schema, grounder, template parser
   m3/           Loader, materializers (ASP + KuzuDB + LanceDB), MCP server
   lnn/          Random walks, sample gen, LTC classifier, training
   spike/        Foundational defeasible-logic validation (done)
@@ -105,6 +106,33 @@ V1 caveats:
   - Held-out and OOD evaluation arrives once the KG is large enough
     that we can carve out structurally distinct sub-domains.
   - Training is CPU-only and takes < 1 minute for 200 epochs.
+
+## Semantic parser (M1 V1)
+
+NL premise -> defeasible-aware IR. V1 frontend is template/regex-based;
+production M1 will fine-tune an LLM with constrained decoding. The IR
+contract (`m1/ir.py`) and grounder (`m1/grounder.py`) are designed to
+remain stable across that swap.
+
+```
+python -m m1.smoketest   # 9 test cases covering defeasible, strict,
+                         # facts, properties, ungrounded, unrecognized
+```
+
+Supported grammar:
+
+| Pattern | IR form | Example |
+| --- | --- | --- |
+| `All X are Y` (concept->concept) | `strict_universal` | `All penguins are birds` |
+| `All X <verb> Y` | `strict_universal` if hinted else `defeasible_universal` | `All sparrows can fly` |
+| `X <verb> Y` (generic plural) | `defeasible_universal` | `Birds can fly` |
+| `<Name> is a X` | `instance_fact` (existing or new entity) | `Tweety is a sparrow` |
+| `<Name> has/lacks Y` | `property_fact` | `pingu has swims` |
+| Out of grammar | `unrecognized` with hint | `If it rains the street is wet` |
+
+Anything that cannot be grounded surfaces as `UngroundedPremise` with
+the top-k embedding candidates, so the calling orchestrator can
+disambiguate or escalate to a human.
 
 ## Decisions locked in
 
