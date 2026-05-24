@@ -12,6 +12,7 @@ from .schema import (
     Entity,
     KnowledgeGraph,
     Property,
+    Source,
 )
 
 
@@ -51,6 +52,15 @@ def load_kg(project_root: Path) -> KnowledgeGraph:
             raise ValueError(f"Duplicate property id: {p.id!r}")
         properties[p.id] = p
 
+    sources: dict[str, Source] = {}
+    sources_file = project_root / "ontology" / "sources.yaml"
+    if sources_file.exists():
+        for raw in _load_yaml_list(sources_file):
+            s = Source.model_validate(raw)
+            if s.id in sources:
+                raise ValueError(f"Duplicate source id: {s.id!r}")
+            sources[s.id] = s
+
     rules: dict[str, DefeasibleRule] = {}
     for raw in _load_yaml_list(project_root / "rules" / "defeasible.yaml"):
         r = DefeasibleRule.model_validate(raw)
@@ -75,6 +85,7 @@ def load_kg(project_root: Path) -> KnowledgeGraph:
         properties=properties,
         entities=entities,
         rules=rules,
+        sources=sources,
     )
 
     errors = kg.validate_references()

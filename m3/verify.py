@@ -46,7 +46,6 @@ def _solve(program_path: Path) -> dict[str, set[str]]:
     with ctl.solve(yield_=True) as handle:
         for model in handle:
             atoms = [str(s) for s in model.symbols(shown=True)]
-            break
 
     by_predicate: dict[str, set[str]] = {}
     for a in atoms:

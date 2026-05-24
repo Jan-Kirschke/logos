@@ -114,6 +114,7 @@ def get_node(node_id: str) -> dict:
     if node_id in kg.entities:
         e = kg.entities[node_id]
         parents = _ancestors(kg, e.instanceOf)
+        from .build_asp import get_assertion_weight
         return {
             "node_type": "entity",
             "id": e.id,
@@ -125,16 +126,16 @@ def get_node(node_id: str) -> dict:
                 {
                     "property": pa.property,
                     "value": pa.value,
-                    "sources": pa.sources,
-                    "confidence": pa.confidence,
+                    "sources": [pa.source_ref] if hasattr(pa, "source_ref") else pa.sources,
+                    "confidence": get_assertion_weight(pa, kg) / 100.0 if hasattr(pa, "source_ref") else pa.confidence,
                 }
                 for pa in e.hasProperty
             ],
             "lacksProperty": [
                 {
                     "property": pa.property,
-                    "sources": pa.sources,
-                    "confidence": pa.confidence,
+                    "sources": [pa.source_ref] if hasattr(pa, "source_ref") else pa.sources,
+                    "confidence": get_assertion_weight(pa, kg) / 100.0 if hasattr(pa, "source_ref") else pa.confidence,
                 }
                 for pa in e.lacksProperty
             ],
@@ -264,12 +265,13 @@ def query(predicate: str, entity: str | None = None) -> dict:
     by_pred: dict[str, set[str]] = {}
     with ctl.solve(yield_=True) as handle:
         for model in handle:
+            current_by_pred: dict[str, set[str]] = {}
             for s in model.symbols(shown=True):
                 atom = str(s)
                 if "(" in atom:
                     pred, rest = atom.split("(", 1)
-                    by_pred.setdefault(pred, set()).add(rest.rstrip(")"))
-            break
+                    current_by_pred.setdefault(pred, set()).add(rest.rstrip(")"))
+            by_pred = current_by_pred
 
     matching = sorted(by_pred.get(predicate, set()))
 

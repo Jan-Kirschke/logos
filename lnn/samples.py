@@ -40,13 +40,14 @@ def _stable_model(program_path: Path) -> dict[str, set[str]]:
     by_pred: dict[str, set[str]] = {}
     with ctl.solve(yield_=True) as handle:
         for model in handle:
+            current_by_pred: dict[str, set[str]] = {}
             for s in model.symbols(shown=True):
                 atom = str(s)
                 if "(" not in atom:
                     continue
                 pred, rest = atom.split("(", 1)
-                by_pred.setdefault(pred, set()).add(rest.rstrip(")"))
-            break
+                current_by_pred.setdefault(pred, set()).add(rest.rstrip(")"))
+            by_pred = current_by_pred
     return by_pred
 
 

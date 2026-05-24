@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 from pathlib import Path
 
+import kuzu
 import numpy as np
 import torch
 
@@ -12,10 +13,9 @@ from m3.build_lance import open_table
 from m3.embed import EMBEDDING_DIM, embed_texts
 from m3.loader import load_kg
 
-from .dataset import DatasetConfig
+from .dataset import DatasetConfig, expand_vector, get_node_sts
 from .model import LiquidConsistencyClassifier
 from .walks import walk_for_entity
-import kuzu
 
 
 @functools.lru_cache(maxsize=1)
@@ -65,32 +65,40 @@ def build_sequence_for(
     """Build the (sequence, length) inputs for the LNN model.
 
     Returns:
-        sequence: (1, max_seq_len, EMBEDDING_DIM) -- batch of 1
+        sequence: (1, max_seq_len, 385) -- batch of 1
         length:   the real (non-padded) length, as a Python int
     """
+    kg = load_kg(project_root)
     pred_emb = _embed_predicate(project_root, predicate_name)
+    pred_sts = get_node_sts(predicate_name, kg)
+    pred_vec = expand_vector(pred_emb, pred_sts)
+
     node_emb = _node_embeddings(project_root)
     conn = _kuzu_conn(project_root)
 
-    seq: list[np.ndarray] = [pred_emb]
+    seq: list[np.ndarray] = [pred_vec]
 
     if entity_id in node_emb:
-        seq.append(node_emb[entity_id])
+        ent_sts = get_node_sts(entity_id, kg)
+        ent_vec = expand_vector(node_emb[entity_id], ent_sts)
+        seq.append(ent_vec)
     else:
-        seq.append(np.zeros(EMBEDDING_DIM, dtype=np.float32))
+        seq.append(np.zeros(EMBEDDING_DIM + 1, dtype=np.float32))
 
     walk = walk_for_entity(conn, entity_id, config.walk_config)
     for nid in walk[1:]:                       # skip entity itself
         if len(seq) >= config.max_seq_len:
             break
         if nid in node_emb:
-            seq.append(node_emb[nid])
+            n_sts = get_node_sts(nid, kg)
+            n_vec = expand_vector(node_emb[nid], n_sts)
+            seq.append(n_vec)
 
     real_len = len(seq)
     while len(seq) < config.max_seq_len:
-        seq.append(np.zeros(EMBEDDING_DIM, dtype=np.float32))
+        seq.append(np.zeros(EMBEDDING_DIM + 1, dtype=np.float32))
 
-    tensor = torch.from_numpy(np.stack(seq, axis=0)).unsqueeze(0)  # (1, T, D)
+    tensor = torch.from_numpy(np.stack(seq, axis=0)).unsqueeze(0)  # (1, T, 385)
     return tensor, real_len
 
 

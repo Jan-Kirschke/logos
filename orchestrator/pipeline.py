@@ -12,9 +12,8 @@ from m1.grounder import Grounder, GrounderConfig, default_grounder
 from m3 import tools as kg_tools
 from m3.loader import load_kg
 
-from .question import ParsedQuestion, parse_question
+from .question import parse_question
 from .trace import Answer, Trace, TraceEvent, Verdict
-
 
 # --------------------------------------------------------------------------
 # Lazy-initialised resources
@@ -100,6 +99,7 @@ class Orchestrator:
     def __init__(self, grounder: Grounder | None = None) -> None:
         self._grounder = grounder or default_grounder()
         self._kg = load_kg(_project_root())
+        self.is_investigating = False
 
     def ask(self, question: str, *, run_lnn: bool = True) -> Answer:
         trace = Trace(question=question)
@@ -294,6 +294,73 @@ class Orchestrator:
             flag=flag,
             human_answer=human,
         )
+
+        # Check if the fact is already backed by a high-trust source
+        already_trusted = False
+        if ent_term.symbol_id in self._kg.entities:
+            entity = self._kg.entities[ent_term.symbol_id]
+            prop_map = {
+                "can_fly": "flight_ability",
+                "flight_ability": "flight_ability",
+                "has_flight_ability": "flight_ability",
+                "swims": "swims",
+                "has_swims": "swims",
+                "live_birth": "lays_eggs",
+                "has_lays_eggs": "lays_eggs",
+            }
+            prop_id = prop_map.get(asp_predicate)
+            if prop_id:
+                for pa in (*entity.hasProperty, *entity.lacksProperty):
+                    if pa.property == prop_id:
+                        if hasattr(pa, "source_ref"):
+                            from m3.build_asp import get_assertion_weight
+                            weight = get_assertion_weight(pa, self._kg)
+                            if weight >= 75:
+                                already_trusted = True
+
+        # Trigger Investigative Agent if there is a disagreement or high uncertainty and we are not already investigating
+        if flag in ["disagreement", "uncertain"] and not self.is_investigating and not already_trusted:
+            self.is_investigating = True
+            print(f"[Orchestrator] Anomalie erkannt ({flag}). Trigger InvestigativeAgent...")
+            try:
+                from .agent import InvestigativeAgent, auto_rebuild_and_train
+                agent = InvestigativeAgent()
+                fact_resolved = agent.investigate(
+                    entity_id=ent_term.symbol_id,
+                    predicate=asp_predicate,
+                    context_reason=reconcile_msg
+                )
+                if fact_resolved:
+                    print("[Orchestrator] Fact erfolgreich verifiziert und integriert! Starte Rebuild & Retrain...")
+                    auto_rebuild_and_train()
+
+                    # Recompute answer after sync to present the updated/corrected truth
+                    print("[Orchestrator] Aktualisiere Antwort basierend auf dem korrigierten Knowledge Graph...")
+                    clingo_result = kg_tools.query(asp_predicate, entity=ent_term.symbol_id)
+                    clingo_holds = bool(clingo_result.get("holds"))
+                    clingo_reason = clingo_result.get("reason")
+
+                    human = self._format_human_answer(
+                        entity=ent_term.symbol_id,
+                        predicate=asp_predicate,
+                        holds=clingo_holds,
+                        reason=clingo_reason,
+                        flag="agreement",
+                        reconcile_msg="Fact has been verified and integrated into the Knowledge Graph."
+                    )
+                    verdict = Verdict(
+                        holds=clingo_holds,
+                        clingo_verdict=clingo_holds,
+                        clingo_reason=clingo_reason,
+                        lnn_consistency=1.0,
+                        lnn_uncertainty=0.0,
+                        flag="agreement",
+                        human_answer=human,
+                    )
+            except Exception as e:
+                print(f"[Orchestrator] InvestigativeAgent execution failed: {e}")
+            finally:
+                self.is_investigating = False
 
         return Answer(
             question=question,

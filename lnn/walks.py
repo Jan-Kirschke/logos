@@ -125,4 +125,7 @@ def walks_for_entities(
     """Convenience: compute walks for many entities sharing one connection."""
     db = kuzu.Database(str(db_path), read_only=True)
     conn = kuzu.Connection(db)
-    return {eid: walk_for_entity(conn, eid, config) for eid in entity_ids}
+    res = {eid: walk_for_entity(conn, eid, config) for eid in entity_ids}
+    del conn
+    del db
+    return res

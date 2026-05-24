@@ -4,7 +4,35 @@ from __future__ import annotations
 
 from io import StringIO
 
+from .reputation import SourceEvaluator
 from .schema import KnowledgeGraph
+
+
+def get_assertion_weight(pa, kg: KnowledgeGraph) -> int:
+    """Calculate integer weight [1, 100] for a property assertion based on STS."""
+    # 1. If WeightedPropertyAssertion
+    if hasattr(pa, "source_ref"):
+        if pa.sts_cache is not None:
+            sts = pa.sts_cache
+        elif pa.source_ref in kg.sources:
+            sts = SourceEvaluator().calculate_sts(kg.sources[pa.source_ref])
+        else:
+            sts = 0.8
+    else:
+        # 2. If standard PropertyAssertion
+        best_sts = 0.0
+        evaluator = SourceEvaluator()
+        for src in pa.sources:
+            # Check both possible ID patterns
+            for possible_id in [src, f"source_{src}"]:
+                if possible_id in kg.sources:
+                    best_sts = max(best_sts, evaluator.calculate_sts(kg.sources[possible_id]))
+        if best_sts > 0.0:
+            sts = best_sts
+        else:
+            sts = getattr(pa, "confidence", 1.0)
+
+    return int(sts * 100)
 
 
 def materialize_asp(kg: KnowledgeGraph) -> str:
@@ -57,9 +85,25 @@ def materialize_asp(kg: KnowledgeGraph) -> str:
     for eid in sorted(kg.entities):
         e = kg.entities[eid]
         for pa in e.hasProperty:
-            write(f"has_{pa.property}({eid}).\n")
+            weight = get_assertion_weight(pa, kg)
+            write(f"holds(has_{pa.property}, {eid}, {weight}).\n")
         for pa in e.lacksProperty:
-            write(f"lacks_{pa.property}({eid}).\n")
+            weight = get_assertion_weight(pa, kg)
+            write(f"holds(lacks_{pa.property}, {eid}, {weight}).\n")
+
+    header("Property Bridge & Optimization Rules (Weak Constraints)")
+    for pid in sorted(kg.properties):
+        write(f"% --- Rules for property: {pid} ---\n")
+        write(f"{{ holds(has_{pid}, X) }} :- holds(has_{pid}, X, W).\n")
+        write(f"{{ holds(lacks_{pid}, X) }} :- holds(lacks_{pid}, X, W).\n\n")
+
+        write(f":- holds(has_{pid}, X), holds(lacks_{pid}, X).\n\n")
+
+        write(f"has_{pid}(X) :- holds(has_{pid}, X).\n")
+        write(f"lacks_{pid}(X) :- holds(lacks_{pid}, X).\n\n")
+
+        write(f":~ holds(has_{pid}, X, W), not holds(has_{pid}, X). [W, has_{pid}, X]\n")
+        write(f":~ holds(lacks_{pid}, X, W), not holds(lacks_{pid}, X). [W, lacks_{pid}, X]\n\n")
 
     header("Show directives (what to surface in the stable model)")
     for cid in sorted(kg.concepts):

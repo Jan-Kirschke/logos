@@ -12,7 +12,7 @@ from ncps.wirings import AutoNCP
 
 @dataclass(frozen=True)
 class ModelConfig:
-    input_dim: int = 384       # input embedding dim from FastEmbed
+    input_dim: int = 385       # input embedding dim from FastEmbed + 1 (STS score)
     projected_dim: int = 64    # LTC input size after projection (smaller -> trains faster)
     units: int = 32            # total LTC neurons
     output_size: int = 16      # NCP output neurons (motor neurons in NCP terminology)

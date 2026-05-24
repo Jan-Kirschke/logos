@@ -87,7 +87,7 @@ def main() -> int:
         print("Validated:")
         print("  - Walks pull structural context for each entity.")
         print("  - Samples cover positives + hard-negatives + easy-negatives.")
-        print("  - LTC cell processes 384-dim embeddings and produces a calibrated")
+        print("  - LTC cell processes 385-dim embeddings and produces a calibrated")
         print("    binary classification.")
         print("  - MC-Dropout produces a usable uncertainty estimate (sigma).")
         return 0

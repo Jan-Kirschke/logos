@@ -1,0 +1,61 @@
+# Versioned sources backing facts in the Logos knowledge graph.
+# Supported types: academic_paper, preprint, manual, blog, social_media
+
+- id: source_wikipedia
+  type: manual
+  title: "Wikipedia: The Free Encyclopedia"
+  authors: ["Wikipedia Contributors"]
+  publish_date: "2026-01-01"
+  retrieved_date: "2026-05-24"
+  version: "1.0.0"
+  metrics:
+    domain_authority: 95
+    peer_reviewed: false
+
+- id: source_britannica
+  type: manual
+  title: "Encyclopedia Britannica"
+  authors: ["Britannica Editors"]
+  publish_date: "2025-12-01"
+  retrieved_date: "2026-05-24"
+  version: "1.0.0"
+  metrics:
+    domain_authority: 90
+    peer_reviewed: true
+
+- id: source_ornithology_handbook
+  type: academic_paper
+  title: "Handbook of the Birds of the World"
+  authors: ["del Hoyo, J.", "Elliott, A.", "Sargatal, J."]
+  venue: "Lynx Edicions"
+  publish_date: "1992-12-31"
+  retrieved_date: "2026-05-24"
+  version: "1.0.0"
+  metrics:
+    citations: 2500
+    impact_factor: 5.4
+    peer_reviewed: true
+
+- id: source_monotreme_research
+  type: academic_paper
+  title: "Genomische Analyse von Ornithorhynchus anatinus (Platypus)"
+  authors: ["Warren, W. C.", "Hillier, L. W.", "Marshall Graves, J. A."]
+  venue: "Nature"
+  publish_date: "2008-05-08"
+  retrieved_date: "2026-05-24"
+  version: "2.1.0"
+  metrics:
+    citations: 850
+    impact_factor: 41.5
+    peer_reviewed: true
+
+- id: source_chiroptera_basics
+  type: preprint
+  title: "Flight Mechanisms and Metabolic Costs in Chiroptera"
+  authors: ["Norberg, U. M.", "Rayner, J. M."]
+  publish_date: "2021-04-15"
+  retrieved_date: "2026-05-24"
+  version: "0.9.0"
+  metrics:
+    citations: 12
+    peer_reviewed: false

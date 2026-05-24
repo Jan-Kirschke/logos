@@ -12,12 +12,46 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
+from m3.build_asp import get_assertion_weight
 from m3.build_lance import open_table
 from m3.embed import EMBEDDING_DIM, embed_texts
 from m3.loader import load_kg
+from m3.reputation import SourceEvaluator
+from m3.schema import KnowledgeGraph
 
 from .samples import Sample
 from .walks import WalkConfig, walks_for_entities
+
+
+def get_node_sts(node_id: str, kg: KnowledgeGraph) -> float:
+    """Calculate the maximum STS of node assertions or default to 1.0."""
+    if node_id in kg.entities:
+        e = kg.entities[node_id]
+        scores = []
+        for pa in (*e.hasProperty, *e.lacksProperty):
+            scores.append(get_assertion_weight(pa, kg) / 100.0)
+        if scores:
+            return max(scores)
+        return 1.0
+
+    if node_id in kg.rules:
+        r = kg.rules[node_id]
+        best_sts = 0.0
+        evaluator = SourceEvaluator()
+        for src in r.sources:
+            for possible_id in [src, f"source_{src}"]:
+                if possible_id in kg.sources:
+                    best_sts = max(best_sts, evaluator.calculate_sts(kg.sources[possible_id]))
+        if best_sts > 0.0:
+            return best_sts
+        return 1.0
+
+    return 1.0
+
+
+def expand_vector(embedding_384: np.ndarray, sts_value: float) -> np.ndarray:
+    """Concatenate 384-dimensional embedding with 1-dimensional STS score."""
+    return np.concatenate([embedding_384, [sts_value]], axis=0).astype(np.float32)
 
 
 @dataclass(frozen=True)
@@ -49,6 +83,8 @@ class ConsistencyDataset(Dataset):
         samples: list[Sample],
         config: DatasetConfig = DatasetConfig(),
     ) -> None:
+        self.project_root = project_root
+        self._kg = load_kg(project_root)
         self.samples = samples
         self.config = config
         self.embed_dim = EMBEDDING_DIM
@@ -89,23 +125,31 @@ class ConsistencyDataset(Dataset):
 
     def __getitem__(self, idx: int) -> dict[str, torch.Tensor]:
         s = self.samples[idx]
-        seq: list[np.ndarray] = [self._pred_emb[s.predicate]]
+        kg = self._kg
+
+        pred_sts = get_node_sts(s.predicate, kg)
+        pred_vec = expand_vector(self._pred_emb[s.predicate], pred_sts)
+        seq: list[np.ndarray] = [pred_vec]
 
         if s.entity in self._node_emb:
-            seq.append(self._node_emb[s.entity])
+            ent_sts = get_node_sts(s.entity, kg)
+            ent_vec = expand_vector(self._node_emb[s.entity], ent_sts)
+            seq.append(ent_vec)
         else:
-            seq.append(np.zeros(self.embed_dim, dtype=np.float32))
+            seq.append(np.zeros(self.embed_dim + 1, dtype=np.float32))
 
         # Walk[0] is the entity itself, already added above.
         for nid in self._walks.get(s.entity, [])[1:]:
             if len(seq) >= self.config.max_seq_len:
                 break
             if nid in self._node_emb:
-                seq.append(self._node_emb[nid])
+                n_sts = get_node_sts(nid, kg)
+                n_vec = expand_vector(self._node_emb[nid], n_sts)
+                seq.append(n_vec)
 
         real_len = len(seq)
         while len(seq) < self.config.max_seq_len:
-            seq.append(np.zeros(self.embed_dim, dtype=np.float32))
+            seq.append(np.zeros(self.embed_dim + 1, dtype=np.float32))
 
         sequence = torch.from_numpy(np.stack(seq, axis=0))  # (max_seq_len, dim)
         return {

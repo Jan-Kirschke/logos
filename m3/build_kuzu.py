@@ -155,7 +155,11 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
             {"eid": e.id, "cid": e.instanceOf},
         )
 
+        from .build_asp import get_assertion_weight
+
         for pa in e.hasProperty:
+            sources = [pa.source_ref] if hasattr(pa, "source_ref") else pa.sources
+            confidence = get_assertion_weight(pa, kg) / 100.0 if hasattr(pa, "source_ref") else pa.confidence
             conn.execute(
                 """
                 MATCH (e:Entity {id: $eid}), (p:Property {id: $pid})
@@ -164,11 +168,13 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
                 {
                     "eid": e.id,
                     "pid": pa.property,
-                    "sources": pa.sources,
-                    "confidence": pa.confidence,
+                    "sources": sources,
+                    "confidence": confidence,
                 },
             )
         for pa in e.lacksProperty:
+            sources = [pa.source_ref] if hasattr(pa, "source_ref") else pa.sources
+            confidence = get_assertion_weight(pa, kg) / 100.0 if hasattr(pa, "source_ref") else pa.confidence
             conn.execute(
                 """
                 MATCH (e:Entity {id: $eid}), (p:Property {id: $pid})
@@ -177,8 +183,8 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
                 {
                     "eid": e.id,
                     "pid": pa.property,
-                    "sources": pa.sources,
-                    "confidence": pa.confidence,
+                    "sources": sources,
+                    "confidence": confidence,
                 },
             )
 

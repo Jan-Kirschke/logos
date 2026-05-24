@@ -10,7 +10,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-
 _ASP_IDENT = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -88,6 +87,63 @@ class PropertyAssertion(BaseModel):
         return v
 
 
+class SourceMetrics(BaseModel):
+    """Metrics associated with a source used to compute STS."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    citations: int = 0
+    impact_factor: float = 0.0
+    domain_authority: int = 0
+    peer_reviewed: bool = False
+
+
+class Source(BaseModel):
+    """A versioned information source with metrics."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    type: str  # academic_paper, preprint, manual, blog, social_media
+    url: str | None = None
+    title: str
+    authors: list[str] = Field(default_factory=list)
+    venue: str | None = None
+    publish_date: str
+    retrieved_date: str
+    version: str = "1.0.0"
+    metrics: SourceMetrics = Field(default_factory=SourceMetrics)
+
+    @field_validator("id")
+    @classmethod
+    def _id_is_asp_safe(cls, v: str) -> str:
+        return _check_ident(v, "Source.id")
+
+
+class WeightedPropertyAssertion(BaseModel):
+    """An assertion about an entity property, backed by a versioned source and cached score."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    property: str
+    value: bool = True
+    source_ref: str
+    source_version: str = "1.0.0"
+    sts_cache: float | None = None
+
+    @field_validator("property")
+    @classmethod
+    def _prop_is_asp_safe(cls, v: str) -> str:
+        return _check_ident(v, "WeightedPropertyAssertion.property")
+
+    @field_validator("sts_cache")
+    @classmethod
+    def _sts_in_unit_interval(cls, v: float | None) -> float | None:
+        if v is not None and not 0.0 <= v <= 1.0:
+            raise ValueError(f"sts_cache must be in [0,1], got {v}")
+        return v
+
+
 class Entity(BaseModel):
     """A concrete entity. abnormalFor lists rules this entity is an exception to."""
 
@@ -96,8 +152,8 @@ class Entity(BaseModel):
     id: str
     labels: list[str] = Field(default_factory=list)
     instanceOf: str
-    hasProperty: list[PropertyAssertion] = Field(default_factory=list)
-    lacksProperty: list[PropertyAssertion] = Field(default_factory=list)
+    hasProperty: list[PropertyAssertion | WeightedPropertyAssertion] = Field(default_factory=list)
+    lacksProperty: list[PropertyAssertion | WeightedPropertyAssertion] = Field(default_factory=list)
     abnormalFor: list[str] = Field(default_factory=list)
     description: str | None = None
 
@@ -156,6 +212,7 @@ class KnowledgeGraph(BaseModel):
     properties: dict[str, Property] = Field(default_factory=dict)
     entities: dict[str, Entity] = Field(default_factory=dict)
     rules: dict[str, DefeasibleRule] = Field(default_factory=dict)
+    sources: dict[str, Source] = Field(default_factory=dict)
 
     def validate_references(self) -> list[str]:
         """Check cross-references. Returns a list of error messages; empty if OK."""
@@ -185,6 +242,11 @@ class KnowledgeGraph(BaseModel):
                     errors.append(
                         f"Entity {eid!r} references unknown property {pa.property!r}"
                     )
+                if isinstance(pa, WeightedPropertyAssertion):
+                    if pa.source_ref not in self.sources:
+                        errors.append(
+                            f"Entity {eid!r} references unknown source {pa.source_ref!r}"
+                        )
 
         # Rule's antecedent must be a real concept.
         for rid, r in self.rules.items():
