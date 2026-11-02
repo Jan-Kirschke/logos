@@ -188,7 +188,7 @@ class Parser:
 
         subj_term = self._g.ground(subj_surface)
         pred_surface = _surface_to_predicate_text(verb, pred_tail)
-        pred_term = self._g.ground(pred_surface)
+        pred_term = self._g.ground(pred_surface, context=[subj_term])
 
         strict_signal = bool(_STRICT_HINTS.search(text))
         both_concepts = (
@@ -216,7 +216,7 @@ class Parser:
 
         subj_term = self._g.ground(subj_surface)
         pred_surface = _surface_to_predicate_text(verb, pred_tail)
-        pred_term = self._g.ground(pred_surface)
+        pred_term = self._g.ground(pred_surface, context=[subj_term])
 
         # Generic plural is always defeasible.
         return self._build_universal(
@@ -245,7 +245,9 @@ class Parser:
             )
 
         concept_term = self._g.ground(
-            concept_surface, GrounderConfig(node_type_filter="concept")
+            concept_surface,
+            GrounderConfig(node_type_filter="concept"),
+            context=[ent_term],
         )
         if concept_term.symbol_id is None:
             return UngroundedPremise(
@@ -272,7 +274,9 @@ class Parser:
 
         ent_term = self._g.ground(name, GrounderConfig(node_type_filter="entity"))
         prop_term = self._g.ground(
-            prop_surface, GrounderConfig(node_type_filter="property")
+            prop_surface,
+            GrounderConfig(node_type_filter="property"),
+            context=[ent_term],
         )
 
         ungrounded = [t for t in (ent_term, prop_term) if t.symbol_id is None]

@@ -4,7 +4,38 @@ from __future__ import annotations
 
 from typing import Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+
+
+class GraphEvidence(BaseModel):
+    """One typed KG edge used to support a grounding decision."""
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    relation_type: str = Field(
+        validation_alias=AliasChoices("relation_type", "relation")
+    )
+    source_id: str = Field(
+        validation_alias=AliasChoices("source_id", "source", "from_id")
+    )
+    target_id: str = Field(
+        validation_alias=AliasChoices("target_id", "target", "to_id")
+    )
+
+    @property
+    def relation(self) -> str:
+        return self.relation_type
+
+    @property
+    def source(self) -> str:
+        return self.source_id
+
+    @property
+    def target(self) -> str:
+        return self.target_id
+
+
+# Friendly name for callers that treat the records as grounding evidence.
+GroundingEvidence = GraphEvidence
 
 
 class GroundingCandidate(BaseModel):
@@ -26,6 +57,15 @@ class GroundedTerm(BaseModel):
     node_type: Literal["concept", "entity", "property", "defeasible_rule"] | None
     confidence: float
     candidates: list[GroundingCandidate] = Field(default_factory=list)
+    graph_evidence: list[GraphEvidence] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("graph_evidence", "evidence"),
+    )
+
+    @property
+    def evidence(self) -> list[GraphEvidence]:
+        """Backward/ergonomic alias for ``graph_evidence``."""
+        return self.graph_evidence
 
     @property
     def is_grounded(self) -> bool:
