@@ -21,8 +21,8 @@ class SourceEvaluator:
         self.w_time = 0.1
         self.w_auth = 0.2
 
-    def calculate_sts(self, source: Source) -> float:
-        """Calculate the normalized Source Trust Score (STS) S in [0.0, 1.0]."""
+    def calculate_sts(self, source: Source, *, as_of: datetime | None = None) -> float:
+        """Calculate STS using one explicit reference date when supplied."""
         # 1. Source Type Base Score (T_type)
         type_scores = {
             "academic_paper": 1.0,
@@ -41,6 +41,7 @@ class SourceEvaluator:
             c_cite = min(1.0, math.log(1 + citations) / math.log(1 + self.k))
 
         # 3. Recency / Age Factor (R_time)
+        as_of = as_of or datetime.now()
         try:
             pub_year = datetime.strptime(source.publish_date, "%Y-%m-%d").year
         except ValueError:
@@ -48,9 +49,9 @@ class SourceEvaluator:
                 # Robust fallback for years, e.g., "2017" or " 2017 "
                 pub_year = int(source.publish_date.strip())
             except ValueError:
-                pub_year = datetime.now().year
+                pub_year = as_of.year
 
-        age_years = max(0, datetime.now().year - pub_year)
+        age_years = max(0, as_of.year - pub_year)
         r_time = math.exp(-self.lam * age_years)
 
         # 4. Author / Domain Authority (A_auth)

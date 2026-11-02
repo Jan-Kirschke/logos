@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,26 +13,33 @@ import kuzu
 class WalkConfig:
     """Knobs for the walk policy."""
 
-    taxonomy_depth: int = 3        # how many SubClassOf hops up from the entity's class
-    include_siblings: bool = True  # include other entities of the same class (up to sibling_cap)
+    taxonomy_depth: int = 3
+    include_siblings: bool = True
     sibling_cap: int = 3
     include_properties: bool = True
     include_rules: bool = True
-    max_length: int = 16           # safety cap on sequence length
+    max_length: int = 16
+
+
+_DEFAULT_WALK_CONFIG = WalkConfig()
+
+
+def _has_assertion_table(conn: kuzu.Connection) -> bool:
+    rows = conn.execute("CALL show_tables() RETURN name")
+    while rows.has_next():
+        if rows.get_next()[0] == "Assertion":
+            return True
+    return False
 
 
 def walk_for_entity(
     conn: kuzu.Connection,
     entity_id: str,
-    config: WalkConfig = WalkConfig(),
+    config: WalkConfig = _DEFAULT_WALK_CONFIG,
+    *,
+    _assertions_materialized: bool | None = None,
 ) -> list[str]:
-    """Return an ordered list of node_ids that describe the entity's KG context.
-
-    The first element is always the entity itself. Subsequent elements
-    are added in deterministic order (taxonomy ancestors, then
-    properties, then sibling instances, then rules the entity is
-    abnormal for).
-    """
+    """Return a deterministic typed-neighborhood walk for an entity."""
     nodes: list[str] = [entity_id]
 
     rows = conn.execute(
@@ -41,13 +49,15 @@ def walk_for_entity(
         """,
         {"eid": entity_id},
     )
-    direct_class: str | None = None
+    direct_classes: set[str] = set()
     while rows.has_next():
-        direct_class = rows.get_next()[0]
-    if direct_class:
-        nodes.append(direct_class)
+        direct_classes.add(rows.get_next()[0])
+    direct_types = sorted(direct_classes)
+    nodes.extend(direct_types)
 
-        if config.taxonomy_depth > 0:
+    if config.taxonomy_depth > 0:
+        ancestors: set[str] = set()
+        for direct_class in direct_types:
             ancestors_q = conn.execute(
                 f"""
                 MATCH (c:Concept {{id: $cid}})-[:SubClassOf*1..{config.taxonomy_depth}]->(p:Concept)
@@ -55,13 +65,13 @@ def walk_for_entity(
                 """,
                 {"cid": direct_class},
             )
-            ancestors: list[str] = []
             while ancestors_q.has_next():
-                ancestors.append(ancestors_q.get_next()[0])
-            ancestors.sort()
-            nodes.extend(ancestors)
+                ancestors.add(ancestors_q.get_next()[0])
+        nodes.extend(sorted(ancestors))
 
-        if config.include_siblings:
+    if config.include_siblings and direct_types:
+        siblings: set[str] = set()
+        for direct_class in direct_types:
             siblings_q = conn.execute(
                 """
                 MATCH (s:Entity)-[:InstanceOf]->(:Concept {id: $cid})
@@ -70,11 +80,9 @@ def walk_for_entity(
                 """,
                 {"cid": direct_class, "eid": entity_id},
             )
-            siblings: list[str] = []
             while siblings_q.has_next():
-                siblings.append(siblings_q.get_next()[0])
-            siblings.sort()
-            nodes.extend(siblings[: config.sibling_cap])
+                siblings.add(siblings_q.get_next()[0])
+        nodes.extend(sorted(siblings)[: config.sibling_cap])
 
     if config.include_properties:
         for rel in ("HasProperty", "LacksProperty"):
@@ -88,8 +96,28 @@ def walk_for_entity(
             props: list[str] = []
             while props_q.has_next():
                 props.append(props_q.get_next()[0])
-            props.sort()
-            nodes.extend(props)
+            nodes.extend(sorted(props))
+
+        if _assertions_materialized is None:
+            _assertions_materialized = _has_assertion_table(conn)
+        if _assertions_materialized:
+            assertions_q = conn.execute(
+                """
+                MATCH (a:Assertion {subject_id: $eid})
+                RETURN a.predicate_id, a.object_entity_id, a.conditions
+                """,
+                {"eid": entity_id},
+            )
+            assertions: list[tuple[str, str, list[str]]] = []
+            while assertions_q.has_next():
+                predicate, object_entity, conditions_json = assertions_q.get_next()
+                condition_ids = [item["key"] for item in json.loads(conditions_json)]
+                assertions.append((predicate, object_entity, condition_ids))
+            for predicate, object_entity, condition_ids in sorted(assertions):
+                nodes.append(predicate)
+                nodes.extend(condition_ids)
+                if object_entity:
+                    nodes.append(object_entity)
 
     if config.include_rules:
         rules_q = conn.execute(
@@ -102,16 +130,15 @@ def walk_for_entity(
         rules: list[str] = []
         while rules_q.has_next():
             rules.append(rules_q.get_next()[0])
-        rules.sort()
-        nodes.extend(rules)
+        nodes.extend(sorted(rules))
 
     seen: set[str] = set()
     out: list[str] = []
-    for n in nodes:
-        if n in seen:
+    for node in nodes:
+        if node in seen:
             continue
-        seen.add(n)
-        out.append(n)
+        seen.add(node)
+        out.append(node)
         if len(out) >= config.max_length:
             break
     return out
@@ -120,12 +147,18 @@ def walk_for_entity(
 def walks_for_entities(
     db_path: Path,
     entity_ids: list[str],
-    config: WalkConfig = WalkConfig(),
+    config: WalkConfig = _DEFAULT_WALK_CONFIG,
 ) -> dict[str, list[str]]:
     """Convenience: compute walks for many entities sharing one connection."""
     db = kuzu.Database(str(db_path), read_only=True)
     conn = kuzu.Connection(db)
-    res = {eid: walk_for_entity(conn, eid, config) for eid in entity_ids}
+    assertions_materialized = _has_assertion_table(conn)
+    res = {
+        eid: walk_for_entity(
+            conn, eid, config, _assertions_materialized=assertions_materialized
+        )
+        for eid in entity_ids
+    }
     del conn
     del db
     return res

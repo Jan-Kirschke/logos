@@ -10,7 +10,6 @@ from mcp.server.fastmcp import FastMCP
 
 from . import tools
 
-
 mcp = FastMCP("logos-kg")
 
 
@@ -68,11 +67,10 @@ def list_rules() -> dict:
 
 @mcp.tool(
     description=(
-        "Run defeasible inference (Clingo over the materialized ASP "
-        "program). If `entity` is supplied, returns whether "
-        "predicate(entity) is derivable in the stable model along with a "
-        "short reason. If `entity` is omitted, returns all entities for "
-        "which the predicate holds."
+        "Run symbolic inference. Focused queries return a four-state "
+        "truth_status, nullable holds, reason, and assertion/rule provenance. "
+        "A missing derivation is unknown, not false. Without an entity, "
+        "returns only entities positively supported in every stable model."
     )
 )
 def query(predicate: str, entity: str | None = None) -> dict:
@@ -85,11 +83,38 @@ def query(predicate: str, entity: str | None = None) -> dict:
 
 @mcp.tool(
     description=(
+        "Query direct canonical assertions by subject and relation, optionally "
+        "constrained by a typed object, conditions, knowledge time, and validity "
+        "time. Returns confirmed/refuted/unknown/conflicted, nullable holds, "
+        "evidence passages, immutable source versions, and derivation references."
+    )
+)
+def query_assertions(
+    subject: str,
+    predicate: str,
+    object_value: dict | None = None,
+    conditions: list[dict] | None = None,
+    known_at: str | None = None,
+    valid_at: dict | None = None,
+) -> dict:
+    return tools.query_assertions(
+        subject,
+        predicate,
+        object_value=object_value,
+        conditions=conditions,
+        known_at=known_at,
+        valid_at=valid_at,
+    )
+
+
+@mcp.tool(
+    description=(
         "Run a READ-ONLY Cypher query against the KuzuDB graph. Schema: "
         "node tables Concept(id, label, description), Entity(id, labels, "
         "description), Property(id, label, description), DefeasibleRule"
         "(id, strength, ab_marker, antecedent_concept, consequent_"
-        "predicate, description, sources); rel tables SubClassOf, "
+        "predicate, description, sources), Assertion, AssertionRevision, "
+        "Evidence and SourceVersion; rel tables SubClassOf, "
         "InstanceOf, HasProperty(sources, confidence), LacksProperty"
         "(sources, confidence), AbnormalFor, AntecedentOf. Writes are "
         "blocked."

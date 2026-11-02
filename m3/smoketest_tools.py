@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import tools
 from .build import build
+from .loader import load_kg
 
 
 def _show(label: str, result: dict, max_chars: int = 500) -> None:
@@ -38,6 +39,13 @@ def main() -> int:
     tools._kg.cache_clear()
     tools._kuzu_conn.cache_clear()
     tools._lance_table.cache_clear()
+
+    # Data-driven expectations: derive counts from the loaded KG rather than
+    # hard-coding magic numbers, so adding a dataset domain never re-stales
+    # these assertions.
+    kg = load_kg(project_root)
+    n_concepts = len(kg.concepts)
+    n_rules = len(kg.rules)
 
     failures: list[str] = []
 
@@ -127,8 +135,8 @@ def main() -> int:
     )
     expect(
         "list_concepts total",
-        r.get("total") == 12,
-        f"total={r.get('total')}",
+        r.get("total") == n_concepts,
+        f"total={r.get('total')} (expected {n_concepts} from loaded KG)",
     )
 
     # ------------------------------------------------------------------
@@ -138,9 +146,14 @@ def main() -> int:
     _show("list_rules()", r)
     rule_ids = {rule["id"] for rule in r.get("rules", [])}
     expect(
-        "list_rules ids",
-        rule_ids == {"birds_fly", "mammals_live_birth"},
-        f"rule ids={rule_ids}",
+        "list_rules count",
+        len(rule_ids) == n_rules,
+        f"rule count={len(rule_ids)} (expected {n_rules} from loaded KG)",
+    )
+    expect(
+        "list_rules core ids present",
+        {"birds_fly", "mammals_live_birth"} <= rule_ids,
+        f"core rules missing from {rule_ids}",
     )
 
     # ------------------------------------------------------------------
@@ -148,11 +161,10 @@ def main() -> int:
     # ------------------------------------------------------------------
     r = tools.query("can_fly", "pingu")
     _show("query('can_fly', 'pingu')", r)
-    expect("query penguin", r.get("holds") is False, f"holds={r.get('holds')}")
     expect(
-        "query penguin reason",
-        "exception" in (r.get("reason") or "").lower(),
-        f"reason={r.get('reason')}",
+        "query penguin is unknown, not a negative fact",
+        r.get("truth_status") == "unknown" and r.get("holds") is None,
+        f"status={r.get('truth_status')}, holds={r.get('holds')}",
     )
 
     r = tools.query("can_fly", "tweety")

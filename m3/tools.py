@@ -6,16 +6,31 @@ so MCP-server calls share state.
 
 from __future__ import annotations
 
+import os
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
+# Silence LanceDB Rust warnings
+os.environ["RUST_LOG"] = "error"
+
 import clingo
 import kuzu
+from pydantic import TypeAdapter, ValidationError
 
 from .build_lance import open_table
 from .embed import embed_texts
 from .loader import load_kg
-from .schema import KnowledgeGraph
+from .query import query_assertions as _query_assertions
+from .schema import (
+    AssertionCondition,
+    AssertionValue,
+    DatePoint,
+    KnowledgeGraph,
+)
+from .symbolic import evaluate_predicate_models
+
+_ASSERTION_VALUE_ADAPTER = TypeAdapter(AssertionValue)
 
 
 def _project_root() -> Path:
@@ -95,7 +110,7 @@ def get_node(node_id: str) -> dict:
             cid for cid, x in kg.concepts.items() if node_id in x.subClassOf
         )
         instances = sorted(
-            eid for eid, e in kg.entities.items() if e.instanceOf == node_id
+            eid for eid, e in kg.entities.items() if node_id in e.all_types
         )
         rules_using = sorted(
             rid for rid, r in kg.rules.items() if r.antecedent_concept == node_id
@@ -113,7 +128,9 @@ def get_node(node_id: str) -> dict:
 
     if node_id in kg.entities:
         e = kg.entities[node_id]
-        parents = _ancestors(kg, e.instanceOf)
+        parents = list(dict.fromkeys(
+            parent for type_id in e.all_types for parent in _ancestors(kg, type_id)
+        ))
         from .build_asp import get_assertion_weight
         return {
             "node_type": "entity",
@@ -121,6 +138,7 @@ def get_node(node_id: str) -> dict:
             "labels": e.labels,
             "description": e.description,
             "instanceOf": e.instanceOf,
+            "types": e.all_types,
             "ancestors": parents,
             "hasProperty": [
                 {
@@ -241,6 +259,47 @@ def list_rules() -> dict:
     return {"rules": rules, "total": len(rules)}
 
 
+def query_assertions(
+    subject: str,
+    predicate: str,
+    *,
+    object_value: dict | AssertionValue | None = None,
+    conditions: list[dict | AssertionCondition] | None = None,
+    known_at: str | datetime | None = None,
+    valid_at: dict | DatePoint | None = None,
+) -> dict:
+    """Run a direct assertion query with explicit scope and evidence provenance."""
+    try:
+        value = (
+            _ASSERTION_VALUE_ADAPTER.validate_python(object_value)
+            if object_value is not None
+            else None
+        )
+        parsed_conditions = [
+            item if isinstance(item, AssertionCondition) else AssertionCondition.model_validate(item)
+            for item in conditions or []
+        ]
+        if isinstance(known_at, str):
+            known_at = datetime.fromisoformat(known_at.replace("Z", "+00:00"))
+        date_point = (
+            valid_at if isinstance(valid_at, DatePoint) else DatePoint.model_validate(valid_at)
+            if valid_at is not None
+            else None
+        )
+        result = _query_assertions(
+            _kg(),
+            subject=subject,
+            predicate=predicate,
+            object=value,
+            conditions=parsed_conditions,
+            known_at=known_at,
+            valid_at=date_point,
+        )
+        return result.model_dump(mode="json")
+    except (TypeError, ValueError, ValidationError) as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
 def query(predicate: str, entity: str | None = None) -> dict:
     """Run defeasible inference over the materialized ASP program.
 
@@ -251,43 +310,108 @@ def query(predicate: str, entity: str | None = None) -> dict:
             which the predicate holds.
 
     Returns:
-        Either {"predicate", "entity", "holds": bool, "reason": str}
-        or     {"predicate", "entities": [...]}
+        A focused query returns truth_status, nullable holds, reason and origin.
+        A predicate-only query returns only universally supported entities.
     """
     program_path = _project_root() / "build" / "program.lp"
     if not program_path.exists():
         return {"error": f"ASP program not found at {program_path}; run `python -m m3.build`"}
 
     ctl = clingo.Control(["--warn=none"])
+    ctl.configuration.solve.models = 0
     ctl.load(str(program_path))
     ctl.ground([("base", [])])
 
-    by_pred: dict[str, set[str]] = {}
+    models: list[set[str]] = []
     with ctl.solve(yield_=True) as handle:
-        for model in handle:
-            current_by_pred: dict[str, set[str]] = {}
-            for s in model.symbols(shown=True):
-                atom = str(s)
-                if "(" in atom:
-                    pred, rest = atom.split("(", 1)
-                    current_by_pred.setdefault(pred, set()).add(rest.rstrip(")"))
-            by_pred = current_by_pred
+        models.extend(
+            {str(symbol) for symbol in model.symbols(shown=True)} for model in handle
+        )
 
+    common_atoms = set.intersection(*models) if models else set()
+    by_pred: dict[str, set[str]] = {}
+    for atom in common_atoms:
+        if "(" in atom and not atom.startswith("-"):
+            pred, rest = atom.split("(", 1)
+            by_pred.setdefault(pred, set()).add(rest.rstrip(")"))
     matching = sorted(by_pred.get(predicate, set()))
 
     if entity is None:
         return {"predicate": predicate, "entities": matching}
 
-    holds = entity in by_pred.get(predicate, set())
-
-    # Build an explanation for the agent.
+    evaluation = evaluate_predicate_models(models, predicate, entity)
     kg = _kg()
-    reason = _explain(kg, by_pred, predicate, entity, holds)
+    reason = evaluation.reason
+    if evaluation.truth_status == "confirmed":
+        reason = _explain(kg, by_pred, predicate, entity, True)
+    origin = _symbolic_origin(kg, common_atoms, predicate, entity)
     return {
         "predicate": predicate,
         "entity": entity,
-        "holds": holds,
+        "holds": evaluation.holds,
+        "truth_status": evaluation.truth_status,
+        "model_statuses": evaluation.model_statuses,
         "reason": reason,
+        "origin": origin,
+    }
+
+
+def _symbolic_origin(
+    kg: KnowledgeGraph, atoms: set[str], predicate: str, entity: str
+) -> dict:
+    """Resolve ASP support IDs into their canonical evidence and derivation refs."""
+    assertion_ids: set[str] = set()
+    legacy_support_ids: set[str] = set()
+    rule_ids: set[str] = set()
+
+    for atom in atoms:
+        try:
+            symbol = clingo.parse_term(atom)
+        except RuntimeError:
+            continue
+        if symbol.type != clingo.SymbolType.Function:
+            continue
+        args = symbol.arguments
+        if (
+            symbol.name in {"positive_support", "negative_support"}
+            and len(args) == 3
+            and str(args[0]) == predicate
+            and str(args[1]) == entity
+        ):
+            support_id = str(args[2])
+            if support_id.startswith("assertion_"):
+                assertion_ids.add(support_id)
+            else:
+                legacy_support_ids.add(support_id)
+        elif (
+            symbol.name == "rule_application"
+            and len(args) == 2
+            and str(args[1]) == entity
+        ):
+            rule_ids.add(str(args[0]))
+
+    assertions = {item.id: item for item in kg.assertions if item.id in assertion_ids}
+    evidence_ids = {
+        evidence_id for assertion in assertions.values() for evidence_id in assertion.evidence_ids
+    }
+    premise_ids = {
+        premise_id for assertion in assertions.values() for premise_id in assertion.premise_ids
+    }
+    rule_ids.update(rule_id for assertion in assertions.values() for rule_id in assertion.rule_ids)
+    evidence_by_id = {item.id: item for item in kg.evidence}
+    evidence = [evidence_by_id[item] for item in sorted(evidence_ids) if item in evidence_by_id]
+    source_version_ids = {item.source_version_id for item in evidence}
+    versions_by_id = {item.id: item for item in kg.source_versions}
+    source_versions = [
+        versions_by_id[item] for item in sorted(source_version_ids) if item in versions_by_id
+    ]
+    return {
+        "assertion_ids": sorted(assertion_ids),
+        "legacy_support_ids": sorted(legacy_support_ids),
+        "evidence": [item.model_dump(mode="json") for item in evidence],
+        "source_versions": [item.model_dump(mode="json") for item in source_versions],
+        "premise_ids": sorted(premise_ids),
+        "rule_ids": sorted(rule_ids),
     }
 
 

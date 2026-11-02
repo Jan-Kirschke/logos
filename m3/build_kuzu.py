@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -66,6 +67,64 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
             consequent_predicate STRING,
             description STRING,
             sources STRING[],
+            PRIMARY KEY(id)
+        )
+        """
+    )
+
+    conn.execute(
+        """
+        CREATE NODE TABLE SourceVersion(
+            id STRING,
+            source_id STRING,
+            version STRING,
+            snapshot STRING,
+            content_hash STRING,
+            PRIMARY KEY(id)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE NODE TABLE Evidence(
+            id STRING,
+            source_version_id STRING,
+            independence_key STRING,
+            record STRING,
+            PRIMARY KEY(id)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE NODE TABLE AssertionRevision(
+            id STRING,
+            assertion_id STRING,
+            recorded_at STRING,
+            decision STRING,
+            reason STRING,
+            evidence_ids STRING[],
+            supersedes STRING[],
+            retracts STRING[],
+            PRIMARY KEY(id)
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE NODE TABLE Assertion(
+            id STRING,
+            subject_id STRING,
+            predicate_id STRING,
+            object_type STRING,
+            object_json STRING,
+            object_entity_id STRING,
+            polarity STRING,
+            conditions STRING,
+            validity STRING,
+            evidence_ids STRING[],
+            premise_ids STRING[],
+            rule_ids STRING[],
             PRIMARY KEY(id)
         )
         """
@@ -147,13 +206,14 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
             )
 
     for e in kg.entities.values():
-        conn.execute(
-            """
-            MATCH (e:Entity {id: $eid}), (c:Concept {id: $cid})
-            CREATE (e)-[:InstanceOf]->(c)
-            """,
-            {"eid": e.id, "cid": e.instanceOf},
-        )
+        for type_id in e.all_types:
+            conn.execute(
+                """
+                MATCH (e:Entity {id: $eid}), (c:Concept {id: $cid})
+                CREATE (e)-[:InstanceOf]->(c)
+                """,
+                {"eid": e.id, "cid": type_id},
+            )
 
         from .build_asp import get_assertion_weight
 
@@ -196,6 +256,126 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
                 """,
                 {"eid": e.id, "rid": rule_id},
             )
+
+    for version in kg.source_versions:
+        conn.execute(
+            """
+            CREATE (:SourceVersion {
+                id: $id,
+                source_id: $source_id,
+                version: $version,
+                snapshot: $snapshot,
+                content_hash: $content_hash
+            })
+            """,
+            {
+                "id": version.id,
+                "source_id": version.source.id,
+                "version": version.source.version,
+                "snapshot": json.dumps(
+                    version.source.model_dump(mode="json"),
+                    sort_keys=True,
+                    ensure_ascii=False,
+                ),
+                "content_hash": version.content_hash or "",
+            },
+        )
+
+    for evidence in kg.evidence:
+        conn.execute(
+            """
+            CREATE (:Evidence {
+                id: $id,
+                source_version_id: $source_version_id,
+                independence_key: $independence_key,
+                record: $record
+            })
+            """,
+            {
+                "id": evidence.id,
+                "source_version_id": evidence.source_version_id,
+                "independence_key": evidence.independence_key,
+                "record": json.dumps(
+                    evidence.model_dump(mode="json"),
+                    sort_keys=True,
+                    ensure_ascii=False,
+                ),
+            },
+        )
+
+    for assertion in kg.assertions:
+        object_value = assertion.object.model_dump(mode="json")
+        object_entity_id = (
+            assertion.object.entity_id
+            if hasattr(assertion.object, "entity_id")
+            else ""
+        )
+        conn.execute(
+            """
+            CREATE (:Assertion {
+                id: $id,
+                subject_id: $subject_id,
+                predicate_id: $predicate_id,
+                object_type: $object_type,
+                object_json: $object_json,
+                object_entity_id: $object_entity_id,
+                polarity: $polarity,
+                conditions: $conditions,
+                validity: $validity,
+                evidence_ids: $evidence_ids,
+                premise_ids: $premise_ids,
+                rule_ids: $rule_ids
+            })
+            """,
+            {
+                "id": assertion.id,
+                "subject_id": assertion.subject,
+                "predicate_id": assertion.predicate,
+                "object_type": assertion.object.kind,
+                "object_json": json.dumps(object_value, sort_keys=True, ensure_ascii=False),
+                "object_entity_id": object_entity_id,
+                "polarity": assertion.polarity,
+                "conditions": json.dumps(
+                    [item.model_dump(mode="json") for item in assertion.conditions],
+                    sort_keys=True,
+                    ensure_ascii=False,
+                ),
+                "validity": json.dumps(
+                    assertion.validity.model_dump(mode="json"),
+                    sort_keys=True,
+                    ensure_ascii=False,
+                ),
+                "evidence_ids": assertion.evidence_ids,
+                "premise_ids": assertion.premise_ids,
+                "rule_ids": assertion.rule_ids,
+            },
+        )
+
+    for revision in kg.revisions:
+        conn.execute(
+            """
+            CREATE (:AssertionRevision {
+                id: $id,
+                assertion_id: $assertion_id,
+                recorded_at: $recorded_at,
+                decision: $decision,
+                reason: $reason,
+                evidence_ids: $evidence_ids,
+                supersedes: $supersedes,
+                retracts: $retracts
+            })
+            """,
+            {
+                "id": revision.id,
+                "assertion_id": revision.assertion_id,
+                "recorded_at": revision.recorded_at.isoformat(),
+                "decision": revision.decision,
+                "reason": revision.reason,
+                "evidence_ids": revision.evidence_ids,
+                "supersedes": revision.supersedes,
+                "retracts": revision.retracts,
+            },
+        )
 
     for r in kg.rules.values():
         conn.execute(

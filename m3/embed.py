@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Iterator
 
-from .schema import KnowledgeGraph
-
+from .schema import (
+    BooleanValue,
+    EntityValue,
+    KnowledgeGraph,
+    MeasurementValue,
+)
 
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 EMBEDDING_DIM = 384
@@ -46,14 +50,13 @@ def _render_entity(kg: KnowledgeGraph, eid: str) -> str:
     labels_text = ", ".join(e.labels) if e.labels else eid
     parts = [labels_text]
 
-    cls = kg.concepts.get(e.instanceOf)
-    if cls is not None:
-        # Render with the concept label + concept description for richer
-        # grounding context.
-        cls_text = f"a {cls.label.lower()}"
-        if cls.description:
-            cls_text += f" ({cls.description.strip().rstrip('.')})"
-        parts.append(cls_text)
+    for type_id in e.all_types:
+        cls = kg.concepts.get(type_id)
+        if cls is not None:
+            cls_text = f"a {cls.label.lower()}"
+            if cls.description:
+                cls_text += f" ({cls.description.strip().rstrip('.')})"
+            parts.append(cls_text)
 
     if e.hasProperty:
         for pa in e.hasProperty:
@@ -76,6 +79,37 @@ def _render_entity(kg: KnowledgeGraph, eid: str) -> str:
 
     if e.description:
         parts.append(e.description.strip().rstrip("."))
+
+    for assertion in kg.assertions:
+        if assertion.subject != eid:
+            continue
+        relation = kg.properties[assertion.predicate].label
+        value = assertion.object
+        if isinstance(value, BooleanValue):
+            object_text = str(value.value).lower()
+        elif isinstance(value, EntityValue):
+            target = kg.entities[value.entity_id]
+            object_text = ", ".join(target.labels) if target.labels else target.id
+        elif isinstance(value, MeasurementValue):
+            object_text = f"{value.value} {value.unit_id}"
+        else:
+            continue
+        claim_text = f"{assertion.polarity} {relation}: {object_text}"
+        if assertion.conditions:
+            conditions = ", ".join(
+                f"{condition.key}={condition.value.model_dump(mode='json')}"
+                for condition in assertion.conditions
+            )
+            claim_text += f" when {conditions}"
+        if assertion.validity.kind == "interval":
+            start = assertion.validity.valid_from
+            end = assertion.validity.valid_to
+            start_text = start.value.value if start.state == "date" else start.state
+            end_text = end.value.value if end.state == "date" else end.state
+            claim_text += f" valid from {start_text} to {end_text}"
+        else:
+            claim_text += f" ({assertion.validity.kind} validity)"
+        parts.append(claim_text)
 
     return ". ".join(parts) + "."
 
