@@ -23,7 +23,14 @@ hier ist der **operative Code-Begleiter**.
    - 2.2 [M3 — Knowledge Graph](#22-m3--knowledge-graph)
    - 2.3 [M1 — Semantischer Parser](#23-m1--semantischer-parser)
    - 2.4 [LNN — Konsistenz-Klassifikator](#24-lnn--konsistenz-klassifikator)
-   - 2.5 [Orchestrator — Self-Checking Loop](#25-orchestrator--self-checking-loop)
+    - 2.5 [Orchestrator — Self-Checking Loop](#25-orchestrator--self-checking-loop)
+    - 2.5.7 [LIR Parser](#257-lir-parser-lnnlir_parserpy)
+    - 2.5.8 [Investigative Agent](#258-investigative-agent-orchestratoragentpy)
+    - 2.5.9 [Scholar Crawler](#259-scholar-crawler-orchestratorcrawlerpy)
+    - 2.5.10 [Ontology Bootstrapper](#2510-ontology-bootstrapper-m3bootstrapperpy)
+    - 2.5.11 [Curiosity Loop](#2511-curiosity-loop-orchestratorcuriosity_looppy)
+    - 2.5.12 [Source Trust Score](#2512-source-trust-score-m3smoketest_milestone1py)
+    - 2.5.13 [Neue Agent-Commands](#2513-neue-agent-commands)
 3. [Entwicklungs-Guide](#3-entwicklungs-guide)
 4. [Architektur-Entscheidungen (warum so?)](#4-architektur-entscheidungen-warum-so)
 5. [Glossar](#5-glossar)
@@ -252,6 +259,53 @@ FastMCP-Wrapper. Tools sind als reine Python-Funktionen testbar (via
 4. Konkrete Entitäten: neue Datei in `facts/` oder bestehende ergänzen
 5. `uv run python -m m3.build` — neu materialisieren
 6. `uv run python -m m3.verify` — Round-Trip prüfen
+
+#### 2.2.11 `datasets/` — Domain-Bundles
+
+Neue Domänen werden **nicht** in die Kern-Dateien (`ontology/`, `facts/`,
+`rules/`) gemischt, sondern als in sich geschlossenes **Domain-Bundle** unter
+`datasets/<domain>/` abgelegt. Der Loader (`m3/loader.py`) scannt jedes
+Unterverzeichnis und typisiert die Dateien nach ihrem Namen:
+
+```
+datasets/
+  vehicles/
+    concepts.yaml     # -> Concept
+    properties.yaml   # -> Property
+    rules.yaml        # -> DefeasibleRule
+    entities.yaml     # -> Entity
+    sources.yaml      # -> Source
+  materials/
+    ...
+  biology/
+    ...
+```
+
+Regeln:
+- Jede Datei ist wie die Kern-Dateien eine **flache Top-Level-Liste**.
+- Alle fünf Typ-Dateien sind optional (eine Domain ohne eigene Sources
+  lässt `sources.yaml` weg).
+- **Ein Namespace pro Knotentyp** über Kern + alle Bundles hinweg — eine
+  doppelte id (egal ob in `ontology/` oder einem Bundle) ist ein harter
+  Fehler.
+- Ein Bundle darf gegen Kern-Konzepte linken: `datasets/biology/concepts.yaml`
+  hat `reptile subClassOf animal`, weil `animal` aus `ontology/concepts.yaml`
+  im gemergten KG sichtbar ist.
+- Unbekannte Dateinamen (z.B. `datasets/x/notes.yaml`) sind ein harter
+  Fehler — kein stilles Ignorieren.
+
+Neue Domain anlegen:
+1. `datasets/<domain>/{concepts,properties,rules,entities,sources}.yaml` schreiben
+   (nur die tatsächlich benötigten Dateien).
+2. `uv run python -m m3.build && uv run python -m m3.verify`.
+3. `uv run python -m m3.smoketest_domains` — Referenz-Integrität + ASP +
+   Clingo-Invarianten über alle Domänen.
+
+Aktuell ausgeliefert: `vehicles` (Räder-/Kraftstoff-Defaults), `materials`
+(Metalle-fest / Nichtmetalle-isolieren) und `biology` (Reptilien-Oviparie /
+Fisch-Kiemen / Insekten-Flug) — jeweils reale Fakten mit gemischter
+Provenance (ein Teil mit `Source` + `WeightedPropertyAssertion`, der Rest
+bare).
 
 ---
 
@@ -552,6 +606,148 @@ applies), out-of-grammar, unknown entity.
 3. Test-Case in `smoketest.py`
 4. Falls neues Verb-Mapping: in `_DE_TO_EN_VERBS` ergänzen
 
+### 2.5.7 LIR Parser (`lnn/lir_parser.py`)
+
+LLM-basierter NL->LIR-Parser (Logic Intermediate Representation).
+Bei gesetztem `GEMINI_API_KEY` nutzt er Gemini über die OpenAI-kompatible
+Google-AI-Studio-Schnittstelle; sonst verwendet er optional `OPENAI_API_KEY`
+mit GPT-4o-mini. Ohne erfolgreichen LLM-Aufruf folgt der lokale heuristische
+Parser für bekannte Muster und zuletzt komplette Sentence-als-Atom.
+
+| Funktion | Beschreibung |
+| --- | --- |
+| `parse_to_lir(text)` | Gibt `LIRNode` zurück. Nutzt Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`) vor OpenAI, dann lokalen Heuristik-/Atom-Fallback |
+
+### 2.5.8 Investigative Agent (`orchestrator/agent.py`)
+
+**Zweck:** Automatische Fakten-Verifikation via Google Scholar (Serper) +
+GPT-4o-mini-Analyse. Wird vom Reconciler bei `disagreement` oder hoher
+Unsicherheit getriggert.
+
+| Funktion / Klasse | Beschreibung |
+| --- | --- |
+| `InvestigativeAgent.__init__(trust_threshold=0.75)` | STS-Schwellwert für Übernahme |
+| `InvestigativeAgent.investigate(entity_id, predicate, context_reason)` | Hauptmethode: Serper-Suche → LLM-Analyse → STS → YAML-Schreiben |
+| `InvestigativeAgent._call_search_api(query, entity_id, predicate)` | Serper Scholar API oder Mock für Test-Entitäten |
+| `InvestigativeAgent._analyze_results(results, entity, predicate, reason)` | GPT-4o-mini extrahiert Paper-Metadaten + Quote; Fallback auf Heuristik |
+| `InvestigativeAgent._write_to_kg(entity_id, predicate, source, quote)` | Persistiert in `facts/animals.yaml` + `ontology/sources.yaml` |
+| `auto_rebuild_and_train()` | Cache-leeren → `m3.build.build()` → `lnn.train.train()` |
+
+### 2.5.9 Scholar Crawler (`orchestrator/crawler.py`)
+
+**Zweck:** Autonome Bootstrap-Pipeline: Literatur-Durchforstung →
+Ontologie-Extraktion → KG-Integration.
+
+| Funktion / Klasse | Beschreibung |
+| --- | --- |
+| `ScholarCrawler.__init__()` | Lädt SERPER_API_KEY, erzeugt OntologyBootstrapper |
+| `ScholarCrawler.crawl_and_bootstrap(topic)` | Hauptmethode: fetch articles → text_corpus → bootstrap_from_text → rebuild |
+| `ScholarCrawler._fetch_articles(topic)` | Serper Scholar API oder Mock für Test-Topics |
+
+### 2.5.10 Ontology Bootstrapper (`m3/bootstrapper.py`)
+
+**Zweck:** Extrahiert neue ontologische Elemente aus wissenschaftlichen
+Texten via GPT-4o-mini.
+
+| Funktion / Klasse | Beschreibung |
+| --- | --- |
+| `OntologyBootstrapper.__init__()` | Lädt OPENAI_API_KEY |
+| `OntologyBootstrapper.bootstrap_from_text(text)` | GPT-4o-mini extrahiert concepts, properties, rules, entities, assertions |
+| `OntologyBootstrapper._integrate_data(data)` | Schreibt in YAML-Dateien + `build/ontology_evolution.log` |
+
+Das `BOOTSTRAP_PROMPT` definiert das JSON-Schema für die Extraktion:
+concepts (mit subClassOf), properties, defeasible rules (mit ab_marker),
+entities (mit instanceOf), assertions (mit quote).
+
+### 2.5.11 Curiosity Loop (`orchestrator/curiosity_loop.py`)
+
+**Zweck:** Autonome Exploration. Scannt alle (entity, predicate)-Paare im KG,
+findet die top-3 unsichersten via LNN MC-Dropout, untersucht #1 mit dem
+InvestigativeAgent, rebuildet + retraint.
+
+### 2.5.12 Safe Knowledge Growth (`orchestrator/knowledge_growth.py`)
+
+**Zweck:** Kontrolliertes autonomes Wachstum über Google-Scholar-Suche, ohne
+direkte ungeprüfte Schreibzugriffe des LLM auf den Knowledge Graph.
+
+| Öffentliche Schnittstelle | Beschreibung |
+| --- | --- |
+| `CandidateRepository` | Akkumuliert Evidenz pro normalisierter Aussage als auditierbares YAML unter `candidates/` |
+| `SerperScholarSearch.search(query, limit)` | Liefert verlinkte Publikationen aus dem Scholar-Endpunkt |
+| `OpenAIClaimExtractor.extract(topic, papers)` | Extrahiert nur strukturierte Aussagen und Textbelege; entscheidet nicht über Freigaben |
+| `PromotionPolicy.evaluate(candidate)` | Prüft Unabhängigkeit, Peer Review, STS, Gesamtkonfidenz und Konfliktmarge deterministisch |
+| `GrowthService.run(topics, config)` | Erzwingt Domain-Modus, Anfrage-/Paper-/Promotionsbudgets und `dry_run` |
+| `YamlFactPromoter.promote(candidate, confidence)` | Schreibt ausschließlich freigegebene Fakten samt versionierten Quellen und Links |
+
+`growth.yaml` schaltet zwischen `bounded` (Standard mit Domain-Allowlist) und
+`open`. Der offene Modus erweitert nur den Recherchebereich; Ontologie- und
+Regeländerungen benötigen weiterhin eine explizite Bestätigung.
+
+### 2.5.13 Source Trust Score (`m3/smoketest_milestone1.py`)
+
+**Zweck:** Validiert STS-Berechnung (Source Trust Score), Versionierung und
+Assertion-Weight-Mapping.
+
+Testet:
+- STS-Berechnung aus Source-Metriken (citations, impact_factor, peer_reviewed)
+- Version-Management bei Updates
+- Weight-Mapping auf Assertion-Ebene
+
+### 2.5.14 Neue Agent-Commands
+
+| Command | Was |
+| --- | --- |
+| `uv run python -m orchestrator.smoketest_v2` | Testet InvestigativeAgent + Weak Constraints |
+| `uv run python -m orchestrator.smoketest_v3` | Testet ScholarCrawler Bootstrap |
+| `uv run python -m orchestrator.curiosity_loop` | Autonome Exploration starten |
+| `uv run python -m orchestrator.knowledge_growth --topic "..." --domain biology --dry-run` | Scholar-Wachstum mutationsfrei prüfen |
+| `RUN_LIVE_SCHOLAR=1 uv run pytest -q orchestrator/test_live_scholar.py` | Opt-in Live-Test mit echten Scholar-/OpenAI-Anfragen |
+| `uv run python -m lnn.smoketest_parser` | Testet LIR Parser (LLM + Fallback) |
+| `uv run python -m lnn.train_siamese` | Trainiert Siamese Logic Embeddings |
+| `uv run python -m m3.smoketest_milestone1` | Testet STS + Versioning |
+
+---
+
+### 2.6 Dashboard — Visuelle Validierung
+
+**Ordner:** `dashboard/`
+
+**Zweck:** Eine self-contained HTML-Seite, die die gesamte Pipeline für
+einen Menschen nachvollziehbar macht. Kein Server, keine externen Requests
+(CSP-sicher) — alle Daten sind als JSON eingebettet. Drei Panels:
+
+1. **Trace-Viewer** — jeder geteilte Testfall (`dashboard/cases.py`) mit
+   Pass/Fail (erwartetes vs. tatsächliches `holds`) und ausklappbarem
+   Pipeline-Trace (parse → ground → clingo → lnn → reconcile) inkl.
+   Step-Detail-JSON. Filterbar nach Domäne.
+2. **Concept-DAG** — interaktiver Taxonomie-Baum (subClassOf) mit
+   Entity-Zählern (direkt/Subtree) und Drill-down auf Instanzen;
+   defeasible Regeln als eigene Karten mit farblich hervorgehobenen
+   ab_marker-Ausnahmen.
+3. **LNN-Uncertainty** — P(consistent)-vs-σ-Scatter (Farbe =
+   Übereinstimmung mit Clingo), Trainingskurve und Overfit-Gate-Balken.
+   Braucht die `lnn`-Extra; ohne torch **graceful degrade** (Hinweis
+   statt Absturz).
+
+Ein **Provenance-Banner** (KG-Hash + Timestamp + Regenerier-Kommando)
+macht sichtbar, dass die Seite ein Snapshot ist.
+
+| Datei | Inhalt |
+| --- | --- |
+| `dashboard/cases.py` | Geteilte E2E-Fälle (Frage, `expected_holds`, Domäne). Genutzt von Generator UND `orchestrator.smoketest_domains` |
+| `dashboard/build.py` | Generator: `collect_traces` (offline via `investigate=False`), `collect_taxonomy`, `collect_lnn` (graceful degrade), schreibt `build/dashboard.html` + `build/dashboard_data.json` |
+| `dashboard/template.py` | Dark-Theme HTML/CSS/JS (inline-SVG), `render(data, standalone)` |
+
+```
+uv run python -m dashboard.build            # trainiert LNN + rendert (voll)
+uv run python -m dashboard.build --no-lnn   # ohne LNN-Panels (schnell, torch-frei)
+```
+
+**Wichtig — Snapshot:** Das Dashboard ist eine Momentaufnahme des KG zum
+Zeitpunkt der Generierung. Nach jeder YAML-Änderung neu bauen (`m3.build`)
+und den Generator erneut laufen lassen. Der KG-Hash im Banner zeigt, zu
+welchem Stand die Seite gehört.
+
 ---
 
 ## 3. Entwicklungs-Guide
@@ -699,3 +895,9 @@ steht im Plan-File unter §1 (Architektur), §2.1 (DB-Wahl), §2.5 (M2),
 | **BGE-small-en-v1.5** | Beijing Academy of AI's Open-Source-Embedding-Modell (384-dim). State-of-the-art für seine Größe |
 | **Maxime** | (geplant, M4 Phase A) Unveränderliche Axiome — physikalische Gesetze, gesellschaftliche Werte, KI-Gesetze. Cannot be overridden by KG-Promotionen. Reflection-Mode erlaubt kontrafaktisches Reasoning auf explizite Anfrage |
 | **Second Brain / M4** | (geplant) Kurzzeitgedächtnis: markdown-Inbox mit periodischer Konsolidierung. Causality-Check + Maxime-Check vor Promotion zu M3 |
+| **Domain-Bundle** | Ein in sich geschlossenes Verzeichnis `datasets/<domain>/` mit den fünf Typ-Dateien (concepts/properties/rules/entities/sources). Der Loader merged alle Bundles in einen gemeinsamen Namespace pro Knotentyp. Siehe DOCS.md 2.2.11 |
+| **Dashboard** | Self-contained HTML-Seite (`dashboard/`) zur visuellen Validierung der Pipeline. Generator: `python -m dashboard.build`. Drei Panels: Trace-Viewer, Concept-DAG, LNN-Uncertainty. Siehe DOCS.md 2.6 |
+| **Provenance-Banner** | Kopfzeile des Dashboards mit KG-Hash (Content-Hash über alle Knoten-ids), Generierungs-Zeitpunkt und Regenerier-Kommando. Macht den Snapshot-Charakter der Seite ehrlich sichtbar |
+| **Trace-Viewer** | Das Test-&-Traces-Panel des Dashboards: pro Testfall Pass/Fail (erwartetes vs. tatsächliches `holds`) plus ausklappbarer Pipeline-Trace (parse → ground → clingo → lnn → reconcile) mit Step-Details |
+| **Concept-DAG** | Die interaktive Taxonomie-Ansicht des Dashboards: hierarchischer Concept-Baum (subClassOf) mit Entity-Zählern (direkt/Subtree) und Drill-down auf Instanzen; ab_marker-Ausnahmen farblich hervorgehoben |
+| **Graceful Degrade** | Verhalten des Dashboard-Generators (und des Orchestrators) ohne die `lnn`-Extra: alle torch-freien Teile werden voll gerendert, die LNN-Panels zeigen einen Installationshinweis statt zu brechen |
