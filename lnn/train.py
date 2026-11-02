@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import torch
@@ -16,7 +17,7 @@ from .samples import Sample, SampleKind, generate_samples
 
 @dataclass(frozen=True)
 class TrainConfig:
-    epochs: int = 200
+    epochs: int = 50 if os.getenv("SMOKETEST") else 200
     batch_size: int = 16
     lr: float = 5e-3
     weight_decay: float = 1e-5
@@ -29,6 +30,9 @@ class TrainOutcome:
     final_train_accuracy: float
     accuracy_by_kind: dict[str, float]
     accuracy_by_label: dict[int, float]
+    # Per-epoch average loss, for plotting the training curve. Empty unless
+    # populated by train(); additive so existing callers are unaffected.
+    loss_history: list[float] = field(default_factory=list)
 
 
 def _accuracy_by_kind(
@@ -96,6 +100,7 @@ def train(
     )
 
     final_loss = 0.0
+    loss_history: list[float] = []
     for epoch in range(1, train_config.epochs + 1):
         model.train()
         epoch_loss = 0.0
@@ -110,6 +115,7 @@ def train(
             n_batches += 1
         avg = epoch_loss / max(1, n_batches)
         final_loss = avg
+        loss_history.append(avg)
         if epoch == 1 or epoch % train_config.log_every == 0 or epoch == train_config.epochs:
             print(f"  epoch {epoch:>4d}  loss={avg:.4f}")
 
@@ -120,6 +126,7 @@ def train(
         final_train_accuracy=overall,
         accuracy_by_kind=by_kind,
         accuracy_by_label=by_label,
+        loss_history=loss_history,
     )
     return model, dataset, samples, outcome
 

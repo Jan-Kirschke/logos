@@ -13,11 +13,14 @@ import torch
 from torch.utils.data import Dataset
 
 from m3.build_asp import get_assertion_weight
+from m3.reputation import SourceEvaluator
+from m3.schema import KnowledgeGraph
+from .lir import LIRNode
+from .siamese import SiameseFormulaEncoder
+
 from m3.build_lance import open_table
 from m3.embed import EMBEDDING_DIM, embed_texts
 from m3.loader import load_kg
-from m3.reputation import SourceEvaluator
-from m3.schema import KnowledgeGraph
 
 from .samples import Sample
 from .walks import WalkConfig, walks_for_entities
@@ -89,6 +92,35 @@ class ConsistencyDataset(Dataset):
         self.config = config
         self.embed_dim = EMBEDDING_DIM
 
+        # Initialize and load Siamese formula encoder
+        self.siamese_encoder = SiameseFormulaEncoder()
+        siamese_path = project_root / "build" / "siamese.pt"
+        if siamese_path.exists():
+            try:
+                self.siamese_encoder.load_state_dict(torch.load(siamese_path, weights_only=True))
+                print(f"[Dataset] Loaded Siamese Formula Encoder weights from {siamese_path}")
+            except Exception as e:
+                print(f"[Dataset] Warning: Failed to load Siamese weights: {e}")
+
+        # Predicate embeddings (computed on the fly via FastEmbed)
+        preds = sorted({s.predicate for s in samples})
+        descs = _predicate_descriptions(project_root)
+        pred_texts = [descs.get(p, f"predicate {p}") for p in preds]
+        pred_vectors = embed_texts(pred_texts)
+        self._pred_emb: dict[str, np.ndarray] = {
+            p: np.asarray(v, dtype=np.float32) for p, v in zip(preds, pred_vectors)
+        }
+
+        # Precompute and cache Siamese claim embeddings for all samples
+        self._claim_embeddings: list[np.ndarray] = []
+        for s in samples:
+            claim_node = LIRNode.atom(s.predicate, [s.entity])
+            pred_sts = get_node_sts(s.predicate, self._kg)
+            with torch.no_grad():
+                claim_tensor = self.siamese_encoder(claim_node, pred_sts)
+                claim_vec = claim_tensor.cpu().numpy().astype(np.float32)
+            self._claim_embeddings.append(claim_vec)
+
         # Walks for every entity that appears in the samples
         entities = sorted({s.entity for s in samples})
         self._walks: dict[str, list[str]] = walks_for_entities(
@@ -111,15 +143,6 @@ class ConsistencyDataset(Dataset):
             if nid in needed_ids:
                 self._node_emb[nid] = np.asarray(vec, dtype=np.float32)
 
-        # Predicate embeddings (computed on the fly via FastEmbed)
-        preds = sorted({s.predicate for s in samples})
-        descs = _predicate_descriptions(project_root)
-        pred_texts = [descs.get(p, f"predicate {p}") for p in preds]
-        pred_vectors = embed_texts(pred_texts)
-        self._pred_emb: dict[str, np.ndarray] = {
-            p: np.asarray(v, dtype=np.float32) for p, v in zip(preds, pred_vectors)
-        }
-
     def __len__(self) -> int:
         return len(self.samples)
 
@@ -127,9 +150,9 @@ class ConsistencyDataset(Dataset):
         s = self.samples[idx]
         kg = self._kg
 
-        pred_sts = get_node_sts(s.predicate, kg)
-        pred_vec = expand_vector(self._pred_emb[s.predicate], pred_sts)
-        seq: list[np.ndarray] = [pred_vec]
+        # Retrieve precomputed logical claim vector from cache
+        claim_vec = self._claim_embeddings[idx]
+        seq: list[np.ndarray] = [claim_vec]
 
         if s.entity in self._node_emb:
             ent_sts = get_node_sts(s.entity, kg)

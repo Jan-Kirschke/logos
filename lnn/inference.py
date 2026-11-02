@@ -14,6 +14,8 @@ from m3.embed import EMBEDDING_DIM, embed_texts
 from m3.loader import load_kg
 
 from .dataset import DatasetConfig, expand_vector, get_node_sts
+from .lir import LIRNode
+from .siamese import SiameseFormulaEncoder
 from .model import LiquidConsistencyClassifier
 from .walks import walk_for_entity
 
@@ -69,14 +71,26 @@ def build_sequence_for(
         length:   the real (non-padded) length, as a Python int
     """
     kg = load_kg(project_root)
-    pred_emb = _embed_predicate(project_root, predicate_name)
+
+    # Load Siamese Formula Encoder
+    siamese_encoder = SiameseFormulaEncoder()
+    siamese_path = project_root / "build" / "siamese.pt"
+    if siamese_path.exists():
+        try:
+            siamese_encoder.load_state_dict(torch.load(siamese_path, weights_only=True))
+        except Exception as e:
+            print(f"[Inference] Warning: Failed to load Siamese weights: {e}")
+
+    claim_node = LIRNode.atom(predicate_name, [entity_id])
     pred_sts = get_node_sts(predicate_name, kg)
-    pred_vec = expand_vector(pred_emb, pred_sts)
+    with torch.no_grad():
+        claim_tensor = siamese_encoder(claim_node, pred_sts)
+        claim_vec = claim_tensor.cpu().numpy().astype(np.float32)
 
     node_emb = _node_embeddings(project_root)
     conn = _kuzu_conn(project_root)
 
-    seq: list[np.ndarray] = [pred_vec]
+    seq: list[np.ndarray] = [claim_vec]
 
     if entity_id in node_emb:
         ent_sts = get_node_sts(entity_id, kg)
