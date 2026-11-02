@@ -16,6 +16,7 @@ dependencies = [
     "mcp>=1.27.0",            # MCP server for agent integration
     "pydantic>=2.0",          # IR + schema validation
     "PyYAML>=6.0",            # Source-of-truth files
+    "openai>=2.38.0",
 ]
 
 [project.optional-dependencies]
@@ -41,7 +42,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 # Logos is a multi-package monorepo; each top-level dir is a package.
-packages = ["m1", "m3", "lnn", "orchestrator", "spike"]
+packages = ["m1", "m3", "lnn", "orchestrator", "spike", "dashboard"]
 
 [tool.ruff]
 line-length = 100
