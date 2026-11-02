@@ -1,0 +1,36 @@
+# Materials / chemistry domain. Two textbook-accurate defeasible defaults:
+# metals are solid at room temperature (except mercury), and nonmetals are
+# electrical insulators (except carbon/graphite and silicon).
+- id: substance
+  label: Substance
+  description: A form of matter with a definite chemical composition.
+- id: metal
+  label: Metal
+  subClassOf:
+  - substance
+  description: An element that is typically lustrous, malleable and conductive.
+- id: alkali_metal
+  label: Alkali Metal
+  subClassOf:
+  - metal
+- id: transition_metal
+  label: Transition Metal
+  subClassOf:
+  - metal
+- id: post_transition_metal
+  label: Post-transition Metal
+  subClassOf:
+  - metal
+- id: nonmetal
+  label: Nonmetal
+  subClassOf:
+  - substance
+  description: An element that generally lacks metallic properties.
+- id: halogen
+  label: Halogen
+  subClassOf:
+  - nonmetal
+- id: noble_gas
+  label: Noble Gas
+  subClassOf:
+  - nonmetal

@@ -1,0 +1,112 @@
+# Biology deepening. Extends the CORE animal/bird taxonomy (animal and bird
+# live in ontology/concepts.yaml -- ids share one namespace, so these
+# subClassOf links resolve against the merged KG).
+# Reptiles ---------------------------------------------------------------
+- id: reptile
+  label: Reptile
+  subClassOf:
+  - animal
+- id: snake
+  label: Snake
+  subClassOf:
+  - reptile
+- id: lizard
+  label: Lizard
+  subClassOf:
+  - reptile
+- id: turtle
+  label: Turtle
+  subClassOf:
+  - reptile
+- id: crocodile
+  label: Crocodile
+  subClassOf:
+  - reptile
+# Fish -------------------------------------------------------------------
+- id: fish
+  label: Fish
+  subClassOf:
+  - animal
+- id: shark
+  label: Shark
+  subClassOf:
+  - fish
+- id: bony_fish
+  label: Bony Fish
+  subClassOf:
+  - fish
+- id: lungfish
+  label: Lungfish
+  subClassOf:
+  - fish
+  description: Freshwater fish able to breathe air via a primitive lung.
+# Insects ----------------------------------------------------------------
+- id: insect
+  label: Insect
+  subClassOf:
+  - animal
+- id: beetle
+  label: Beetle
+  subClassOf:
+  - insect
+- id: butterfly
+  label: Butterfly
+  subClassOf:
+  - insect
+- id: ant
+  label: Ant
+  subClassOf:
+  - insect
+  description: Worker ants are wingless -- exception to the insect-flight default.
+- id: bee
+  label: Bee
+  subClassOf:
+  - insect
+- id: flea
+  label: Flea
+  subClassOf:
+  - insect
+  description: Wingless jumping parasite -- exception to the insect-flight default.
+# Amphibians -------------------------------------------------------------
+- id: amphibian
+  label: Amphibian
+  subClassOf:
+  - animal
+- id: frog
+  label: Frog
+  subClassOf:
+  - amphibian
+# Additional birds (reuse the core birds_fly rule) -----------------------
+- id: emu
+  label: Emu
+  subClassOf:
+  - bird
+- id: cassowary
+  label: Cassowary
+  subClassOf:
+  - bird
+- id: rhea
+  label: Rhea
+  subClassOf:
+  - bird
+- id: kakapo
+  label: Kakapo
+  subClassOf:
+  - bird
+  description: Flightless nocturnal parrot endemic to New Zealand.
+- id: weka
+  label: Weka
+  subClassOf:
+  - bird
+- id: falcon
+  label: Falcon
+  subClassOf:
+  - bird
+- id: swift_bird
+  label: Swift
+  subClassOf:
+  - bird
+- id: hummingbird
+  label: Hummingbird
+  subClassOf:
+  - bird

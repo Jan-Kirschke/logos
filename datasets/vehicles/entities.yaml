@@ -1,0 +1,152 @@
+# Cars -------------------------------------------------------------------
+- id: corolla
+  labels: [Toyota Corolla]
+  instanceOf: car
+- id: mustang
+  labels: [Ford Mustang]
+  instanceOf: car
+- id: beetle_car
+  labels: [VW Beetle]
+  instanceOf: car
+- id: model_s
+  labels: [Tesla Model S]
+  instanceOf: car
+  description: Battery-electric sedan; defeats the burn-fuel default.
+  abnormalFor:
+  - motor_vehicles_burn_fuel
+  hasProperty:
+  - property: electric_powertrain
+    source_ref: source_ev_battery_review
+    source_version: 1.0.0
+- id: leaf_car
+  labels: [Nissan Leaf]
+  instanceOf: car
+  abnormalFor:
+  - motor_vehicles_burn_fuel
+  hasProperty:
+  - property: electric_powertrain
+    sources:
+    - engineering_handbook
+- id: prius
+  labels: [Toyota Prius]
+  instanceOf: car
+  description: Hybrid; still burns fuel, so the default is NOT defeated.
+# Trucks -----------------------------------------------------------------
+- id: f150
+  labels: [Ford F-150]
+  instanceOf: truck
+- id: tesla_semi
+  labels: [Tesla Semi]
+  instanceOf: truck
+  abnormalFor:
+  - motor_vehicles_burn_fuel
+  hasProperty:
+  - property: electric_powertrain
+    source_ref: source_ev_battery_review
+    source_version: 1.0.0
+# Motorcycles ------------------------------------------------------------
+- id: harley
+  labels: [Harley-Davidson]
+  instanceOf: motorcycle
+- id: vespa
+  labels: [Vespa]
+  instanceOf: motorcycle
+# Trains -----------------------------------------------------------------
+- id: ice_train
+  labels: [ICE High-Speed Train]
+  instanceOf: train
+  abnormalFor:
+  - motor_vehicles_burn_fuel
+  hasProperty:
+  - property: electric_powertrain
+    sources:
+    - engineering_handbook
+- id: maglev
+  labels: [Maglev Train]
+  instanceOf: train
+  description: Magnetically levitated and electric -- defeats BOTH defaults.
+  abnormalFor:
+  - vehicles_have_wheels
+  - motor_vehicles_burn_fuel
+  hasProperty:
+  - property: electric_powertrain
+    source_ref: source_ev_battery_review
+    source_version: 1.0.0
+# Bicycles (human-powered: have wheels, but no engine so no burn-fuel rule)
+- id: penny_farthing
+  labels: [Penny-farthing]
+  instanceOf: bicycle
+- id: mountain_bike
+  labels: [Mountain Bike]
+  instanceOf: bicycle
+- id: unicycle
+  labels: [Unicycle]
+  instanceOf: bicycle
+# Sleds (no wheels) ------------------------------------------------------
+- id: rosebud
+  labels: [Rosebud]
+  instanceOf: sled
+  abnormalFor:
+  - vehicles_have_wheels
+- id: toboggan
+  labels: [Toboggan]
+  instanceOf: sled
+  abnormalFor:
+  - vehicles_have_wheels
+# Tracked (tracks, not wheels) ------------------------------------------
+- id: m1_abrams
+  labels: [M1 Abrams]
+  instanceOf: tracked_vehicle
+  abnormalFor:
+  - vehicles_have_wheels
+- id: bulldozer
+  labels: [Bulldozer]
+  instanceOf: tracked_vehicle
+  abnormalFor:
+  - vehicles_have_wheels
+# Watercraft (no wheels) -------------------------------------------------
+- id: pinta
+  labels: [Pinta]
+  instanceOf: sailboat
+  abnormalFor:
+  - vehicles_have_wheels
+- id: santa_maria
+  labels: [Santa Maria]
+  instanceOf: sailboat
+  abnormalFor:
+  - vehicles_have_wheels
+- id: bass_boat
+  labels: [Bass Boat]
+  instanceOf: motorboat
+  abnormalFor:
+  - vehicles_have_wheels
+- id: old_town
+  labels: [Old Town Canoe]
+  instanceOf: canoe
+  abnormalFor:
+  - vehicles_have_wheels
+# Aircraft ---------------------------------------------------------------
+# Airplanes DO have wheels (landing gear) -> default fires, no exception.
+- id: cessna
+  labels: [Cessna 172]
+  instanceOf: airplane
+- id: spirit_of_st_louis
+  labels: [Spirit of St. Louis]
+  instanceOf: airplane
+# Helicopters rest on skids -> exception.
+- id: huey
+  labels: [Bell UH-1 Huey]
+  instanceOf: helicopter
+  abnormalFor:
+  - vehicles_have_wheels
+- id: robinson_r44
+  labels: [Robinson R44]
+  instanceOf: helicopter
+  abnormalFor:
+  - vehicles_have_wheels
+# Gliders land on a skid -> exception.
+- id: schweizer
+  labels: [Schweizer Glider]
+  instanceOf: glider
+  abnormalFor:
+  - vehicles_have_wheels

@@ -1,0 +1,28 @@
+- id: crc_handbook_chemistry
+  type: academic_paper
+  title: CRC Handbook of Chemistry and Physics, 104th Edition
+  authors:
+  - Rumble, J. R.
+  venue: CRC Press
+  publish_date: '2023-06-20'
+  retrieved_date: '2026-07-17'
+  version: 1.0.0
+  metrics:
+    citations: 98000
+    impact_factor: 6.1
+    domain_authority: 96
+    peer_reviewed: true
+- id: source_iron_biochemistry
+  type: academic_paper
+  title: Iron metabolism and its role in human oxygen transport.
+  authors:
+  - Lieu, P. T.
+  - Heiskala, M.
+  venue: Molecular Aspects of Medicine
+  publish_date: '2001-02-01'
+  retrieved_date: '2026-07-17'
+  version: 1.0.0
+  metrics:
+    citations: 640
+    impact_factor: 8.4
+    peer_reviewed: true

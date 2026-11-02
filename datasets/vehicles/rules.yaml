@@ -1,0 +1,19 @@
+# Two defeasible defaults. Both are genuinely non-monotonic: the
+# consequent holds for the general class but is blocked for entities
+# carrying the matching ab_marker (via abnormalFor in entities.yaml).
+- id: vehicles_have_wheels
+  strength: default
+  antecedent_concept: vehicle
+  ab_marker: ab_wheels
+  consequent_predicate: has_wheels
+  description: Vehicles typically roll on wheels.
+  sources:
+  - engineering_handbook
+- id: motor_vehicles_burn_fuel
+  strength: default
+  antecedent_concept: motor_vehicle
+  ab_marker: ab_burns_fuel
+  consequent_predicate: burns_fuel
+  description: Motor vehicles typically burn liquid fuel in a combustion engine.
+  sources:
+  - engineering_handbook

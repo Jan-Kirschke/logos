@@ -1,0 +1,83 @@
+# Vehicles domain -- a classic non-monotonic taxonomy.
+# "Vehicles have wheels" is the textbook default with clean exceptions
+# (watercraft, sleds, rotorcraft), and "motor vehicles burn fuel" is
+# defeated by the electric-drivetrain exceptions.
+- id: vehicle
+  label: Vehicle
+  description: A machine that transports people or cargo.
+- id: land_vehicle
+  label: Land Vehicle
+  subClassOf:
+  - vehicle
+  description: A vehicle that travels over ground.
+- id: motor_vehicle
+  label: Motor Vehicle
+  subClassOf:
+  - land_vehicle
+  description: A self-propelled land vehicle driven by an engine or motor.
+- id: car
+  label: Car
+  subClassOf:
+  - motor_vehicle
+- id: truck
+  label: Truck
+  subClassOf:
+  - motor_vehicle
+- id: motorcycle
+  label: Motorcycle
+  subClassOf:
+  - motor_vehicle
+- id: train
+  label: Train
+  subClassOf:
+  - motor_vehicle
+- id: bicycle
+  label: Bicycle
+  subClassOf:
+  - land_vehicle
+  description: A human-powered, pedal-driven land vehicle.
+- id: sled
+  label: Sled
+  subClassOf:
+  - land_vehicle
+  description: A land vehicle mounted on runners rather than wheels.
+- id: tracked_vehicle
+  label: Tracked Vehicle
+  subClassOf:
+  - motor_vehicle
+  description: A motor vehicle that runs on continuous tracks instead of wheels.
+- id: watercraft
+  label: Watercraft
+  subClassOf:
+  - vehicle
+  description: A vehicle designed to travel on or under water.
+- id: sailboat
+  label: Sailboat
+  subClassOf:
+  - watercraft
+- id: motorboat
+  label: Motorboat
+  subClassOf:
+  - watercraft
+- id: canoe
+  label: Canoe
+  subClassOf:
+  - watercraft
+- id: aircraft
+  label: Aircraft
+  subClassOf:
+  - vehicle
+  description: A vehicle capable of atmospheric flight.
+- id: airplane
+  label: Airplane
+  subClassOf:
+  - aircraft
+- id: helicopter
+  label: Helicopter
+  subClassOf:
+  - aircraft
+  description: A rotorcraft that typically rests on skids rather than wheels.
+- id: glider
+  label: Glider
+  subClassOf:
+  - aircraft

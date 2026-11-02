@@ -1,0 +1,11 @@
+{
+  "dataset_id": "biology-graph-grounding-pilot",
+  "version": "0.1.0",
+  "description": "Manuell geprüfter Pilot für biologisches Grounding mit und ohne KG-Kontext.",
+  "source": "Wikidata",
+  "source_retrieved_at": "2026-10-17",
+  "cases_file": "cases.jsonl",
+  "case_count": 50,
+  "source_qid_count": 29,
+  "is_pilot": true
+}

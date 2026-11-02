@@ -1,0 +1,23 @@
+{
+  "dataset_id": "materials-grounding-pilot",
+  "version": "0.1.0",
+  "domain": "chemistry-elements",
+  "description": "Eingefrorener Pilot für Element-Labels, Symbol-Aliase und Grounding vorhandener Materialregeln/-Properties.",
+  "source": "Wikidata",
+  "source_retrieved_at": "2026-10-18",
+  "cases_file": "cases.jsonl",
+  "case_count": 50,
+  "source_qid_count": 28,
+  "is_pilot": true,
+  "local_knowledge_sources": [
+    "crc_handbook_chemistry",
+    "source_iron_biochemistry"
+  ],
+  "known_limitations": [
+    "Der Korpus deckt nur 28 lokale chemische Elemente und zwei Default-Regeln ab, nicht die gesamte Werkstoffwissenschaft.",
+    "Wikidata-QIDs belegen Element-Items; lokale Quellen-IDs belegen ausgewählte Regeln oder Properties.",
+    "41 von 50 Fällen sind exakte Elementnamen- oder Symbol-Controls; die Stichprobe prüft daher nur begrenzt den zusätzlichen Graphkontext.",
+    "Die Fallzahl und wiederverwendeten Elementkontexte bilden einen Methodenpilot, keine repräsentative Domänenmessung.",
+    "Bewertet wird die Grounding-Knotenidentität, nicht die Wahrheit einer defeasible Schlussfolgerung."
+  ]
+}

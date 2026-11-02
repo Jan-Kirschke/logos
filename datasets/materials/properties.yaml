@@ -1,0 +1,6 @@
+- id: biologically_essential
+  label: biologically essential
+  description: The element is required for normal biological function in living organisms.
+- id: radioactive
+  label: radioactive
+  description: The element has no stable isotopes and spontaneously decays.

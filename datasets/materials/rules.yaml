@@ -1,0 +1,16 @@
+- id: metals_solid_at_room_temp
+  strength: default
+  antecedent_concept: metal
+  ab_marker: ab_solid_rt
+  consequent_predicate: solid_at_room_temp
+  description: Metals are typically solid at room temperature (mercury is the classic exception).
+  sources:
+  - crc_handbook_chemistry
+- id: nonmetals_insulate
+  strength: default
+  antecedent_concept: nonmetal
+  ab_marker: ab_insulates
+  consequent_predicate: insulates_electricity
+  description: Nonmetals typically do not conduct electricity (carbon/graphite and silicon are exceptions).
+  sources:
+  - crc_handbook_chemistry

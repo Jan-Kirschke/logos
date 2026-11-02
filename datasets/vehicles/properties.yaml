@@ -1,0 +1,6 @@
+- id: electric_powertrain
+  label: electric powertrain
+  description: The vehicle is propelled by an electric motor rather than an internal-combustion engine.
+- id: amphibious_capability
+  label: amphibious capability
+  description: The vehicle can operate both on land and on water.

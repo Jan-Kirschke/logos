@@ -1,0 +1,54 @@
+- id: herpetology_review
+  type: academic_paper
+  title: 'Reproductive modes in squamate reptiles: oviparity and viviparity.'
+  authors:
+  - Blackburn, D. G.
+  venue: Herpetological Monographs
+  publish_date: '2015-01-01'
+  retrieved_date: '2026-07-17'
+  version: 1.0.0
+  metrics:
+    citations: 430
+    impact_factor: 2.1
+    peer_reviewed: true
+- id: ichthyology_text
+  type: academic_paper
+  title: 'The Diversity of Fishes: Biology, Evolution, and Ecology'
+  authors:
+  - Helfman, G. S.
+  - Collette, B. B.
+  venue: Wiley-Blackwell
+  publish_date: '2009-04-03'
+  retrieved_date: '2026-07-17'
+  version: 1.0.0
+  metrics:
+    citations: 3200
+    impact_factor: 4.0
+    domain_authority: 85
+    peer_reviewed: true
+- id: entomology_flight
+  type: academic_paper
+  title: The evolution of insect flight and winglessness in ants and fleas.
+  authors:
+  - Dudley, R.
+  venue: Annual Review of Entomology
+  publish_date: '2000-01-01'
+  retrieved_date: '2026-07-17'
+  version: 1.0.0
+  metrics:
+    citations: 900
+    impact_factor: 13.0
+    peer_reviewed: true
+- id: source_herpetology_venom
+  type: academic_paper
+  title: Venom systems in advanced snakes (Caenophidia).
+  authors:
+  - Fry, B. G.
+  venue: Nature
+  publish_date: '2006-02-01'
+  retrieved_date: '2026-07-17'
+  version: 1.0.0
+  metrics:
+    citations: 1500
+    impact_factor: 41.5
+    peer_reviewed: true

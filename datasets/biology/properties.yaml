@@ -1,0 +1,6 @@
+- id: venomous
+  label: venomous
+  description: The animal produces venom delivered by a bite or sting.
+- id: cold_blooded
+  label: cold-blooded (ectothermic)
+  description: The animal regulates body temperature via the external environment.

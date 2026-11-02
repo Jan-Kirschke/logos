@@ -1,0 +1,30 @@
+- id: engineering_handbook
+  type: academic_paper
+  title: "Marks' Standard Handbook for Mechanical Engineers"
+  authors:
+  - Avallone, E. A.
+  - Baumeister, T.
+  venue: McGraw-Hill
+  publish_date: '2018-06-01'
+  retrieved_date: '2026-07-17'
+  version: 1.0.0
+  metrics:
+    citations: 4100
+    impact_factor: 3.2
+    domain_authority: 88
+    peer_reviewed: true
+- id: source_ev_battery_review
+  type: academic_paper
+  title: A review of battery-electric-vehicle powertrain architectures and efficiency.
+  authors:
+  - Un-Noor, F.
+  - Padmanaban, S.
+  venue: Energies
+  publish_date: '2017-08-17'
+  retrieved_date: '2026-07-17'
+  version: 1.0.0
+  metrics:
+    citations: 1200
+    impact_factor: 3.3
+    domain_authority: 82
+    peer_reviewed: true

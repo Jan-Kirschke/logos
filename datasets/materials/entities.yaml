@@ -1,0 +1,116 @@
+# Alkali metals ----------------------------------------------------------
+- id: lithium
+  labels: [Lithium, Li]
+  instanceOf: alkali_metal
+- id: sodium
+  labels: [Sodium, Na]
+  instanceOf: alkali_metal
+- id: potassium
+  labels: [Potassium, K]
+  instanceOf: alkali_metal
+- id: cesium
+  labels: [Cesium, Cs]
+  instanceOf: alkali_metal
+  description: Melts at 28 C; still solid at a cool room temperature, so not marked abnormal.
+# Transition metals ------------------------------------------------------
+- id: iron
+  labels: [Iron, Fe]
+  instanceOf: transition_metal
+  hasProperty:
+  - property: biologically_essential
+    source_ref: source_iron_biochemistry
+    source_version: 1.0.0
+- id: copper
+  labels: [Copper, Cu]
+  instanceOf: transition_metal
+- id: gold
+  labels: [Gold, Au]
+  instanceOf: transition_metal
+- id: silver
+  labels: [Silver, Ag]
+  instanceOf: transition_metal
+- id: zinc
+  labels: [Zinc, Zn]
+  instanceOf: transition_metal
+- id: titanium
+  labels: [Titanium, Ti]
+  instanceOf: transition_metal
+- id: tungsten
+  labels: [Tungsten, W]
+  instanceOf: transition_metal
+- id: mercury
+  labels: [Mercury, Hg]
+  instanceOf: transition_metal
+  description: Liquid at room temperature -- the canonical exception to the metal-solid default.
+  abnormalFor:
+  - metals_solid_at_room_temp
+# Post-transition metals -------------------------------------------------
+- id: aluminium
+  labels: [Aluminium, Al]
+  instanceOf: post_transition_metal
+- id: lead
+  labels: [Lead, Pb]
+  instanceOf: post_transition_metal
+- id: tin
+  labels: [Tin, Sn]
+  instanceOf: post_transition_metal
+# Nonmetals --------------------------------------------------------------
+- id: carbon
+  labels: [Carbon, C]
+  instanceOf: nonmetal
+  description: Graphite allotrope conducts electricity -- exception to the nonmetal-insulator default.
+  abnormalFor:
+  - nonmetals_insulate
+  hasProperty:
+  - property: biologically_essential
+    sources:
+    - crc_handbook_chemistry
+- id: silicon
+  labels: [Silicon, Si]
+  instanceOf: nonmetal
+  description: Semiconductor -- conducts under the right conditions, so exception to the insulator default.
+  abnormalFor:
+  - nonmetals_insulate
+- id: sulfur
+  labels: [Sulfur, S]
+  instanceOf: nonmetal
+- id: phosphorus
+  labels: [Phosphorus, P]
+  instanceOf: nonmetal
+  hasProperty:
+  - property: biologically_essential
+    sources:
+    - crc_handbook_chemistry
+- id: nitrogen
+  labels: [Nitrogen, N]
+  instanceOf: nonmetal
+- id: oxygen
+  labels: [Oxygen, O]
+  instanceOf: nonmetal
+  hasProperty:
+  - property: biologically_essential
+    sources:
+    - crc_handbook_chemistry
+# Halogens ---------------------------------------------------------------
+- id: fluorine
+  labels: [Fluorine, F]
+  instanceOf: halogen
+- id: chlorine
+  labels: [Chlorine, Cl]
+  instanceOf: halogen
+- id: bromine
+  labels: [Bromine, Br]
+  instanceOf: halogen
+- id: iodine
+  labels: [Iodine, I]
+  instanceOf: halogen
+# Noble gases ------------------------------------------------------------
+- id: helium
+  labels: [Helium, He]
+  instanceOf: noble_gas
+- id: neon
+  labels: [Neon, Ne]
+  instanceOf: noble_gas
+- id: argon
+  labels: [Argon, Ar]
+  instanceOf: noble_gas

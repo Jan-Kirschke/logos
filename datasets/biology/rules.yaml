@@ -1,0 +1,26 @@
+- id: reptiles_are_oviparous
+  strength: default
+  antecedent_concept: reptile
+  ab_marker: ab_oviparous
+  consequent_predicate: oviparous
+  description: Reptiles typically lay eggs; some snakes (boas, vipers, rattlesnakes) bear live young.
+  sources:
+  - herpetology_review
+- id: fish_breathe_water
+  strength: default
+  antecedent_concept: fish
+  ab_marker: ab_breathes_water
+  consequent_predicate: breathes_water
+  description: Fish typically extract oxygen from water through gills; lungfish also breathe air.
+  sources:
+  - ichthyology_text
+# Shares the ab_fly marker with the core birds_fly rule: a single
+# "cannot fly" exception marker spans both birds and insects.
+- id: insects_can_fly
+  strength: default
+  antecedent_concept: insect
+  ab_marker: ab_fly
+  consequent_predicate: can_fly
+  description: Most winged insects fly; worker ants and fleas are wingless exceptions.
+  sources:
+  - entomology_flight
