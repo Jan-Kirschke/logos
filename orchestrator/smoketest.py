@@ -16,40 +16,20 @@ from .trace import Answer
 @dataclass
 class Case:
     question: str
-    expected_holds: bool | None
+    expected_truth_status: str
     expected_flag: str   # agreement / disagreement / uncertain / ungrounded
     note: str = ""
 
 
 CASES: list[Case] = [
-    # The canonical defeasible-logic test, in two languages.
-    Case("Can pingu fly?",   expected_holds=False, expected_flag="agreement",
-         note="penguin -> ab_fly blocks the default"),
-    Case("Kann pingu fliegen?", expected_holds=False, expected_flag="agreement",
-         note="German form of the Pinguin test"),
-
-    # Positive defeasible: sparrow can fly via the default.
-    Case("Can tweety fly?",  expected_holds=True,  expected_flag="agreement",
-         note="sparrow -> default fires"),
-
-    # Different exception family: platypus and live_birth.
-    Case("Does perry live_birth?", expected_holds=False, expected_flag="agreement",
-         note="platypus -> ab_live_birth blocks the default"),
-    Case("Does rex live_birth?",  expected_holds=True,  expected_flag="agreement",
-         note="dog -> mammal default fires"),
-
-    # Question about a concept that is not in the antecedent of any rule:
-    # dog isn't a bird, so can_fly should not derive.
-    Case("Can rex fly?",     expected_holds=False, expected_flag="agreement",
-         note="dog is not a bird; default doesn't fire"),
-
-    # Out-of-grammar: should be marked ungrounded rather than crashing.
-    Case("Tell me about pingu", expected_holds=None,
-         expected_flag="ungrounded", note="not a yes/no question"),
-
-    # Unknown entity: should ungroundd cleanly.
-    Case("Can flarfle fly?", expected_holds=None,
-         expected_flag="ungrounded", note="unknown entity name"),
+    Case("Can pingu fly?", "unknown", "uncertain", "blocked default is not a negative fact"),
+    Case("Kann pingu fliegen?", "unknown", "uncertain", "German form; blocked default remains unknown"),
+    Case("Can tweety fly?", "confirmed", "agreement", "sparrow -> default fires"),
+    Case("Does perry live_birth?", "unknown", "uncertain", "blocked default is not a negative fact"),
+    Case("Does rex live_birth?", "confirmed", "agreement", "dog -> mammal default fires"),
+    Case("Does rex flight_ability?", "unknown", "uncertain", "no positive or negative property assertion"),
+    Case("Tell me about pingu", "ungrounded", "ungrounded", "not a yes/no question"),
+    Case("Can flarfle fly?", "ungrounded", "ungrounded", "unknown entity name"),
 ]
 
 
@@ -63,13 +43,16 @@ def _format(ans: Answer, max_chars: int = 1200) -> str:
 
 def _check(case: Case, ans: Answer) -> tuple[bool, list[str]]:
     issues: list[str] = []
+    actual_status = ans.verdict.truth_status or (
+        "ungrounded" if ans.verdict.flag == "ungrounded" else "unavailable"
+    )
+    if actual_status != case.expected_truth_status:
+        issues.append(
+            f"truth_status: expected {case.expected_truth_status!r}, got {actual_status!r}"
+        )
     if ans.verdict.flag != case.expected_flag:
         issues.append(
             f"flag: expected {case.expected_flag!r}, got {ans.verdict.flag!r}"
-        )
-    if case.expected_holds is not None and ans.verdict.holds != case.expected_holds:
-        issues.append(
-            f"holds: expected {case.expected_holds!r}, got {ans.verdict.holds!r}"
         )
     return len(issues) == 0, issues
 
@@ -99,7 +82,7 @@ def main() -> int:
                 f"       lnn:    P(consistent)={ans.verdict.lnn_consistency:.3f} "
                 f"sigma={ans.verdict.lnn_uncertainty:.3f}"
             )
-        print(f"       trace steps:")
+        print("       trace steps:")
         for ev in ans.trace.events:
             mark2 = "  " if ev.ok else "! "
             print(f"         {mark2}[{ev.step:<10}] {ev.summary}")

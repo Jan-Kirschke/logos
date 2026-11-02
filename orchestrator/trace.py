@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from m3.query import TruthStatus
 
 StepName = Literal[
     "parse",
@@ -13,6 +14,7 @@ StepName = Literal[
     "clingo",
     "lnn",
     "reconcile",
+    "investigate",
     "abort",
 ]
 
@@ -42,7 +44,9 @@ class Verdict(BaseModel):
     """Final answer + reasoning surfaces for an ask() call."""
     model_config = ConfigDict(extra="forbid")
 
-    holds: bool | None      # None means "could not decide" (ungrounded, etc.)
+    holds: bool | None      # None means unknown, conflicted, or ungrounded.
+    truth_status: TruthStatus | None = None
+    origin: dict[str, Any] = Field(default_factory=dict)
     clingo_verdict: bool | None
     clingo_reason: str | None
     lnn_consistency: float | None

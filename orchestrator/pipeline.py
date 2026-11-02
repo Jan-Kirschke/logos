@@ -8,6 +8,7 @@ import functools
 import time
 from pathlib import Path
 
+from lnn.lir_parser import parse_to_lir
 from m1.grounder import Grounder, GrounderConfig, default_grounder
 from m3 import tools as kg_tools
 from m3.loader import load_kg
@@ -89,6 +90,32 @@ def _reconcile(
     )
 
 
+def _combine_query_results(direct: dict, symbolic: dict) -> dict:
+    """Merge direct evidence and rule inference without overriding scoped unknowns."""
+    direct_status = direct.get("truth_status", "unknown")
+    symbolic_status = symbolic.get("truth_status", "unknown")
+    opposite = {direct_status, symbolic_status} == {"confirmed", "refuted"}
+    if "conflicted" in {direct_status, symbolic_status} or opposite:
+        status = "conflicted"
+        reason = "Direct assertions and symbolic support are conflicting or unresolved."
+    elif direct_status in {"confirmed", "refuted"}:
+        status = direct_status
+        reason = direct.get("reason", "Direct assertion support exists.")
+    elif symbolic_status in {"confirmed", "refuted"} and not direct.get("scoped_assertions"):
+        status = symbolic_status
+        reason = symbolic.get("reason", "Symbolic support exists.")
+    else:
+        status = "unknown"
+        reason = direct.get("reason") or symbolic.get("reason", "No applicable support exists.")
+    holds = True if status == "confirmed" else False if status == "refuted" else None
+    return {
+        "truth_status": status,
+        "holds": holds,
+        "reason": reason,
+        "origin": {"direct": direct, "symbolic": symbolic.get("origin", {})},
+    }
+
+
 # --------------------------------------------------------------------------
 # Orchestrator
 # --------------------------------------------------------------------------
@@ -101,31 +128,83 @@ class Orchestrator:
         self._kg = load_kg(_project_root())
         self.is_investigating = False
 
-    def ask(self, question: str, *, run_lnn: bool = True) -> Answer:
+    def ask(
+        self,
+        question: str,
+        *,
+        run_lnn: bool = True,
+        investigate: bool = False,
+        structured_query: bool = False,
+        object_value: dict | None = None,
+        conditions: list[dict] | None = None,
+        known_at: str | None = None,
+        valid_at: dict | None = None,
+    ) -> Answer:
+        """Beantwortet eine Frage ohne autonome Recherche oder KG-Änderungen.
+
+        investigate=True fordert ausdrücklich Recherche an. Während der
+        Umstellung entstehen dabei nur ungeprüfte Vorschläge, keine Fakten.
+        """
         trace = Trace(question=question)
 
         t0 = time.perf_counter()
-        parsed = parse_question(question)
+        lir_node = parse_to_lir(question)
+
+        ent_surf = None
+        pred_surf = None
+
+        def traverse(n):
+            nonlocal ent_surf, pred_surf
+            if n.kind == "atom" or n.kind == "relation":
+                if n.args:
+                    concrete_args = [a for a in n.args if len(a) > 1]
+                    if concrete_args:
+                        ent_surf = concrete_args[0]
+                if n.name and n.name not in ("penguin", "bird", "mammal", "animal"):
+                    pred_surf = n.name
+            if n.operands:
+                for op in n.operands:
+                    traverse(op)
+
+        traverse(lir_node)
+
+        # Fallback to regex parser if extraction fails or returns raw sentence
+        if not ent_surf or not pred_surf or ent_surf == question.lower().replace(" ", "_"):
+            parsed_reg = parse_question(question)
+            if parsed_reg:
+                ent_surf = parsed_reg.entity_surface
+                pred_surf = parsed_reg.predicate_surface
+
         elapsed = (time.perf_counter() - t0) * 1000
-        if parsed is None:
+
+        if not ent_surf or not pred_surf:
             trace.events.append(
                 TraceEvent(
                     step="abort",
-                    summary="question did not match any supported grammar",
-                    detail={"hint": "supported: Can/Does/Is/Has/Kann/Fliegt forms"},
+                    summary="failed to extract logical components from question",
+                    detail={"lir": lir_node.model_dump()},
                     duration_ms=elapsed,
                     ok=False,
                 )
             )
             return self._ungrounded_answer(question, trace, "unparsed question", None, None)
 
+        # Define a mock parsed object to keep the downstream pipeline fully compatible
+        from dataclasses import dataclass
+        @dataclass
+        class MockParsed:
+            entity_surface: str
+            predicate_surface: str
+        parsed = MockParsed(entity_surface=ent_surf, predicate_surface=pred_surf)
+
         trace.events.append(
             TraceEvent(
                 step="parse",
-                summary=f"parsed as predicate={parsed.predicate_surface!r}, entity={parsed.entity_surface!r}",
+                summary=f"parsed as predicate={pred_surf!r}, entity={ent_surf!r}",
                 detail={
-                    "predicate_surface": parsed.predicate_surface,
-                    "entity_surface": parsed.entity_surface,
+                    "predicate_surface": pred_surf,
+                    "entity_surface": ent_surf,
+                    "lir": lir_node.model_dump()
                 },
                 duration_ms=elapsed,
             )
@@ -135,12 +214,17 @@ class Orchestrator:
         ent_term = self._grounder.ground(
             parsed.entity_surface, GrounderConfig(node_type_filter="entity")
         )
-        pred_term = self._grounder.ground(parsed.predicate_surface)
+        pred_term = self._grounder.ground(
+            parsed.predicate_surface,
+            context=[ent_term],
+        )
         elapsed = (time.perf_counter() - t0) * 1000
 
         ground_detail = {
             "entity": ent_term.model_dump(),
             "predicate": pred_term.model_dump(),
+            "graph_evidence": [e.model_dump() for e in pred_term.graph_evidence],
+            "remaining_candidates": [c.model_dump() for c in pred_term.candidates],
         }
         if not ent_term.is_grounded or not pred_term.is_grounded:
             trace.events.append(
@@ -184,12 +268,47 @@ class Orchestrator:
                 ent_term.symbol_id, pred_term.symbol_id,
             )
 
+        relation_id = (
+            pred_term.symbol_id
+            if pred_term.symbol_id in self._kg.properties
+            else asp_predicate if asp_predicate in self._kg.properties else None
+        )
+        direct_requested = structured_query or any(
+            value is not None for value in (object_value, conditions, known_at, valid_at)
+        )
         t0 = time.perf_counter()
-        clingo_result = kg_tools.query(asp_predicate, entity=ent_term.symbol_id)
+        direct_result = None
+        if relation_id is not None:
+            direct_result = kg_tools.query_assertions(
+                subject=ent_term.symbol_id,
+                predicate=relation_id,
+                object_value=object_value,
+                conditions=conditions,
+                known_at=known_at,
+                valid_at=valid_at,
+            )
+        if direct_requested:
+            clingo_result = (
+                direct_result
+                if direct_result is not None
+                else {
+                    "error": "structured queries require a grounded relation type",
+                    "truth_status": "unknown",
+                    "holds": None,
+                }
+            )
+        else:
+            symbolic_result = kg_tools.query(asp_predicate, entity=ent_term.symbol_id)
+            clingo_result = (
+                _combine_query_results(direct_result, symbolic_result)
+                if direct_result is not None and "error" not in direct_result
+                else symbolic_result
+            )
         elapsed = (time.perf_counter() - t0) * 1000
 
         clingo_holds: bool | None = None
         clingo_reason: str | None = None
+        truth_status = clingo_result.get("truth_status")
         if "error" in clingo_result:
             trace.events.append(
                 TraceEvent(
@@ -200,17 +319,20 @@ class Orchestrator:
                     ok=False,
                 )
             )
-            return self._ungrounded_answer(
-                question, trace, "symbolic solver failed",
+            return self._query_error_answer(
+                question, trace, clingo_result["error"],
                 ent_term.symbol_id, pred_term.symbol_id,
             )
 
-        clingo_holds = bool(clingo_result.get("holds"))
+        clingo_holds = clingo_result.get("holds")
         clingo_reason = clingo_result.get("reason")
         trace.events.append(
             TraceEvent(
                 step="clingo",
-                summary=f"{asp_predicate}({ent_term.symbol_id}) -> holds={clingo_holds}",
+                summary=(
+                    f"{asp_predicate}({ent_term.symbol_id}) -> "
+                    f"{truth_status}, holds={clingo_holds}"
+                ),
                 detail=clingo_result,
                 duration_ms=elapsed,
             )
@@ -257,7 +379,13 @@ class Orchestrator:
                         )
                     )
 
-        if p_consistent is None or sigma is None:
+        if truth_status in {"unknown", "conflicted"}:
+            flag = "uncertain"
+            reconcile_msg = (
+                f"Symbolic status is {truth_status}; the LNN cannot turn it into a "
+                "confirmed or refuted answer."
+            )
+        elif p_consistent is None or sigma is None:
             flag = "uncertain"
             reconcile_msg = "LNN unavailable; symbolic verdict alone."
         else:
@@ -279,7 +407,7 @@ class Orchestrator:
         human = self._format_human_answer(
             entity=ent_term.symbol_id,
             predicate=asp_predicate,
-            holds=clingo_holds,
+            truth_status=truth_status,
             reason=clingo_reason,
             flag=flag,
             reconcile_msg=reconcile_msg,
@@ -287,6 +415,8 @@ class Orchestrator:
 
         verdict = Verdict(
             holds=clingo_holds,
+            truth_status=truth_status,
+            origin=clingo_result.get("origin", {}),
             clingo_verdict=clingo_holds,
             clingo_reason=clingo_reason,
             lnn_consistency=p_consistent,
@@ -295,70 +425,27 @@ class Orchestrator:
             human_answer=human,
         )
 
-        # Check if the fact is already backed by a high-trust source
-        already_trusted = False
-        if ent_term.symbol_id in self._kg.entities:
-            entity = self._kg.entities[ent_term.symbol_id]
-            prop_map = {
-                "can_fly": "flight_ability",
-                "flight_ability": "flight_ability",
-                "has_flight_ability": "flight_ability",
-                "swims": "swims",
-                "has_swims": "swims",
-                "live_birth": "lays_eggs",
-                "has_lays_eggs": "lays_eggs",
-            }
-            prop_id = prop_map.get(asp_predicate)
-            if prop_id:
-                for pa in (*entity.hasProperty, *entity.lacksProperty):
-                    if pa.property == prop_id:
-                        if hasattr(pa, "source_ref"):
-                            from m3.build_asp import get_assertion_weight
-                            weight = get_assertion_weight(pa, self._kg)
-                            if weight >= 75:
-                                already_trusted = True
-
-        # Trigger Investigative Agent if there is a disagreement or high uncertainty and we are not already investigating
-        if flag in ["disagreement", "uncertain"] and not self.is_investigating and not already_trusted:
+        if investigate and not self.is_investigating:
             self.is_investigating = True
-            print(f"[Orchestrator] Anomalie erkannt ({flag}). Trigger InvestigativeAgent...")
             try:
-                from .agent import InvestigativeAgent, auto_rebuild_and_train
-                agent = InvestigativeAgent()
-                fact_resolved = agent.investigate(
+                from .agent import InvestigativeAgent
+
+                agent = InvestigativeAgent(project_root=_project_root())
+                agent.investigate(
                     entity_id=ent_term.symbol_id,
                     predicate=asp_predicate,
-                    context_reason=reconcile_msg
+                    context_reason=reconcile_msg,
                 )
-                if fact_resolved:
-                    print("[Orchestrator] Fact erfolgreich verifiziert und integriert! Starte Rebuild & Retrain...")
-                    auto_rebuild_and_train()
-
-                    # Recompute answer after sync to present the updated/corrected truth
-                    print("[Orchestrator] Aktualisiere Antwort basierend auf dem korrigierten Knowledge Graph...")
-                    clingo_result = kg_tools.query(asp_predicate, entity=ent_term.symbol_id)
-                    clingo_holds = bool(clingo_result.get("holds"))
-                    clingo_reason = clingo_result.get("reason")
-
-                    human = self._format_human_answer(
-                        entity=ent_term.symbol_id,
-                        predicate=asp_predicate,
-                        holds=clingo_holds,
-                        reason=clingo_reason,
-                        flag="agreement",
-                        reconcile_msg="Fact has been verified and integrated into the Knowledge Graph."
-                    )
-                    verdict = Verdict(
-                        holds=clingo_holds,
-                        clingo_verdict=clingo_holds,
-                        clingo_reason=clingo_reason,
-                        lnn_consistency=1.0,
-                        lnn_uncertainty=0.0,
-                        flag="agreement",
-                        human_answer=human,
-                    )
-            except Exception as e:
-                print(f"[Orchestrator] InvestigativeAgent execution failed: {e}")
+                trace.events.append(TraceEvent(
+                    step="investigate",
+                    summary="Explizite Recherche ausgeführt; keine Wissensübernahme freigegeben.",
+                ))
+            except Exception as exc:
+                trace.events.append(TraceEvent(
+                    step="investigate",
+                    summary=f"Recherche fehlgeschlagen: {type(exc).__name__}",
+                    ok=False,
+                ))
             finally:
                 self.is_investigating = False
 
@@ -383,6 +470,33 @@ class Orchestrator:
             return symbol_id
         return None
 
+    def _query_error_answer(
+        self,
+        question: str,
+        trace: Trace,
+        reason: str,
+        entity_id: str | None,
+        pred_id: str | None,
+    ) -> Answer:
+        verdict = Verdict(
+            holds=None,
+            truth_status=None,
+            origin={},
+            clingo_verdict=None,
+            clingo_reason=reason,
+            lnn_consistency=None,
+            lnn_uncertainty=None,
+            flag="uncertain",
+            human_answer=f"I cannot evaluate that query: {reason}.",
+        )
+        return Answer(
+            question=question,
+            parsed_predicate=pred_id,
+            parsed_entity=entity_id,
+            verdict=verdict,
+            trace=trace,
+        )
+
     def _ungrounded_answer(
         self,
         question: str,
@@ -393,6 +507,8 @@ class Orchestrator:
     ) -> Answer:
         verdict = Verdict(
             holds=None,
+            truth_status=None,
+            origin={},
             clingo_verdict=None,
             clingo_reason=None,
             lnn_consistency=None,
@@ -413,22 +529,46 @@ class Orchestrator:
         *,
         entity: str,
         predicate: str,
-        holds: bool,
+        truth_status: str,
         reason: str | None,
         flag: str,
         reconcile_msg: str,
     ) -> str:
-        yn = "Yes." if holds else "No."
-        bits = [f"{yn} ({predicate}({entity}))"]
+        answer = {
+            "confirmed": "Yes.",
+            "refuted": "No.",
+            "unknown": "Unknown.",
+            "conflicted": "Evidence conflicts.",
+        }.get(truth_status, "Cannot determine.")
+        bits = [f"{answer} ({predicate}({entity}))"]
         if reason:
             bits.append(reason)
         bits.append(reconcile_msg)
         return " ".join(bits)
 
 
-def ask(question: str) -> Answer:
-    """Convenience: use the default singleton orchestrator."""
-    return _default_orchestrator().ask(question)
+def ask(
+    question: str,
+    *,
+    run_lnn: bool = True,
+    investigate: bool = False,
+    structured_query: bool = False,
+    object_value: dict | None = None,
+    conditions: list[dict] | None = None,
+    known_at: str | None = None,
+    valid_at: dict | None = None,
+) -> Answer:
+    """Standardantwort; strukturierte Zeit-/Kontextabfragen bleiben explizit."""
+    return _default_orchestrator().ask(
+        question,
+        run_lnn=run_lnn,
+        investigate=investigate,
+        structured_query=structured_query,
+        object_value=object_value,
+        conditions=conditions,
+        known_at=known_at,
+        valid_at=valid_at,
+    )
 
 
 @functools.lru_cache(maxsize=1)

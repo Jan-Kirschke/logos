@@ -1,0 +1,17 @@
+# Autonomous Scholar growth defaults. CLI flags can override every budget.
+mode: bounded
+allowed_domains:
+  - animals
+  - biology
+  - materials
+  - vehicles
+
+max_queries: 10
+max_papers: 20
+max_promotions: 5
+dry_run: false
+
+minimum_sources: 2
+source_sts_threshold: 0.75
+confidence_threshold: 0.85
+conflict_margin: 0.10
