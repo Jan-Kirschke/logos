@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,16 +16,26 @@ from typing import Literal, Protocol
 
 import requests
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 from m3.loader import load_kg
 from m3.reputation import SourceEvaluator
+from .publications import PublicationDocument
 from m3.schema import (
     Assertion,
     AssertionCondition,
     AssertionValue,
     BooleanValue,
     DateBoundary,
+    Entity,
     IntervalValidity,
     KnowledgeGraph,
     Source,
@@ -171,6 +183,9 @@ class Evidence(BaseModel):
     venue: str | None = None
     published_date: str | None = None
     excerpt: str
+    document_id: str | None = None
+    passage_start: StrictInt | None = Field(default=None, ge=0)
+    passage_end: StrictInt | None = Field(default=None, ge=0)
     peer_reviewed: StrictBool | None = None
     # Legacy cache retained for YAML compatibility; promotion recalculates from verified metadata.
     sts: float | None = Field(default=None, ge=0.0, le=1.0)
@@ -212,6 +227,14 @@ class Evidence(BaseModel):
         return SourceEvaluator().calculate_sts(source, as_of=evaluated_at)
 
     @model_validator(mode="after")
+    def validate_passage_location(self) -> Evidence:
+        if (self.passage_start is None) != (self.passage_end is None):
+            raise ValueError("passage_start and passage_end must be supplied together")
+        if self.passage_start is not None and self.passage_end <= self.passage_start:
+            raise ValueError("passage_end must follow passage_start")
+        return self
+
+    @model_validator(mode="after")
     def assign_stable_id(self) -> Evidence:
         passage = " ".join(self.excerpt.split())
         metadata = self.verified_metadata
@@ -239,6 +262,7 @@ class KnowledgeCandidate(BaseModel):
     id: str = ""
     claim: KnowledgeClaim
     evidence: list[Evidence] = Field(default_factory=list)
+    depends_on: list[str] = Field(default_factory=list)
     status: Literal["pending", "promoted", "needs_review", "conflict"] = "pending"
 
     @model_validator(mode="after")
@@ -382,6 +406,67 @@ class CandidateRepository:
         path = self.root / f"{candidate_id}.yaml"
         return KnowledgeCandidate.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
+    def set_status(
+        self,
+        candidate_id: str,
+        status: Literal["pending", "promoted", "needs_review", "conflict"],
+    ) -> KnowledgeCandidate:
+        candidate = self.get(candidate_id)
+        if candidate.status == status:
+            return candidate
+        return self.save(candidate.model_copy(update={"status": status}))
+
+    def save_decision_batch(self, batch: DecisionBatch) -> DecisionBatch:
+        return self._save_audit_record("decision_batches", batch.id, batch)
+
+    def get_decision_batch(self, batch_id: str) -> DecisionBatch:
+        return self._get_audit_record("decision_batches", batch_id, DecisionBatch)
+
+    def save_review_decision(self, review: ReviewDecision) -> ReviewDecision:
+        return self._save_audit_record("review_decisions", review.id, review)
+
+    def get_review_decision(self, review_id: str) -> ReviewDecision:
+        return self._get_audit_record("review_decisions", review_id, ReviewDecision)
+
+    def _save_audit_record(self, directory: str, record_id: str, record: BaseModel):
+        path = self.root / directory / f"{record_id}.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".yaml.tmp")
+        temporary.write_text(
+            yaml.safe_dump(record.model_dump(mode="json"), sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
+        temporary.replace(path)
+        return record
+
+    def _get_audit_record(self, directory: str, record_id: str, model: type[BaseModel]):
+        path = self.root / directory / f"{record_id}.yaml"
+        return model.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+    def record_research_attempt(self, key: str, record: dict[str, object]) -> None:
+        attempts = self.root / "research_attempts.yaml"
+        current = yaml.safe_load(attempts.read_text(encoding="utf-8")) if attempts.exists() else []
+        if not isinstance(current, list):
+            raise ValueError("research_attempts.yaml must contain a list")
+        if any(item.get("key") == key for item in current if isinstance(item, dict)):
+            return
+        current.append({"key": key, **record})
+        attempts.parent.mkdir(parents=True, exist_ok=True)
+        temporary = attempts.with_suffix(".yaml.tmp")
+        temporary.write_text(
+            yaml.safe_dump(current, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        )
+        temporary.replace(attempts)
+
+    def research_attempt_keys(self) -> set[str]:
+        attempts = self.root / "research_attempts.yaml"
+        if not attempts.exists():
+            return set()
+        current = yaml.safe_load(attempts.read_text(encoding="utf-8")) or []
+        if not isinstance(current, list):
+            return set()
+        return {item["key"] for item in current if isinstance(item, dict) and isinstance(item.get("key"), str)}
+
 
 class PromotionDecision(BaseModel):
     """Deterministic result of evaluating a staged candidate."""
@@ -391,6 +476,283 @@ class PromotionDecision(BaseModel):
     action: Literal["promote", "keep", "needs_review", "conflict"]
     confidence: float = Field(ge=0.0, le=1.0)
     reason: str
+
+
+def _validate_staged_identifier(value: str, field_name: str) -> str:
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", value):
+        raise ValueError(
+            f"{field_name}={value!r} must match lowercase identifier syntax"
+        )
+    return value
+
+
+class EntityProposal(BaseModel):
+    """A new entity that may only be published together with its dependent facts."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    label: str
+    concept_ids: list[str] = Field(min_length=1)
+    aliases: list[str] = Field(default_factory=list)
+    external_ids: dict[str, str] = Field(default_factory=dict)
+    description: str | None = None
+
+    @field_validator("id")
+    @classmethod
+    def _id_is_safe(cls, value: str) -> str:
+        return _validate_staged_identifier(value, "EntityProposal.id")
+
+    @field_validator("concept_ids")
+    @classmethod
+    def _concept_ids_are_safe_and_unique(cls, values: list[str]) -> list[str]:
+        for value in values:
+            _validate_staged_identifier(value, "EntityProposal.concept_ids[*]")
+        if len(values) != len(set(values)):
+            raise ValueError("EntityProposal.concept_ids must be unique")
+        return values
+
+    @field_validator("label")
+    @classmethod
+    def _label_is_nonempty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("EntityProposal.label must not be empty")
+        return value.strip()
+
+
+class OntologyProposal(BaseModel):
+    """A separately reviewable concept, relation, or rule proposal."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    kind: Literal["concept", "property", "rule"]
+    domain: str
+    payload: dict[str, object]
+
+    @field_validator("id")
+    @classmethod
+    def _id_is_safe(cls, value: str) -> str:
+        return _validate_staged_identifier(value, "OntologyProposal.id")
+
+    @field_validator("domain")
+    @classmethod
+    def _domain_is_nonempty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("OntologyProposal.domain must not be empty")
+        return value.strip()
+
+    @field_validator("payload")
+    @classmethod
+    def _payload_is_nonempty(cls, value: dict[str, object]) -> dict[str, object]:
+        if not value:
+            raise ValueError("OntologyProposal.payload must not be empty")
+        return value
+
+
+class DecisionBatch(BaseModel):
+    """Auditable unit of entity, fact, and ontology decisions."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = ""
+    candidate_ids: list[str] = Field(default_factory=list)
+    entity_proposals: list[EntityProposal] = Field(default_factory=list)
+    ontology_proposals: list[OntologyProposal] = Field(default_factory=list)
+    reason: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_is_nonempty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("DecisionBatch.reason must not be empty")
+        return value.strip()
+
+    @field_validator("created_at")
+    @classmethod
+    def _created_at_is_aware(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("DecisionBatch.created_at must include a timezone")
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def _validate_ids_and_assign_id(self) -> DecisionBatch:
+        if not self.candidate_ids and not self.entity_proposals and not self.ontology_proposals:
+            raise ValueError("DecisionBatch must contain a candidate or proposal")
+        if len(self.candidate_ids) != len(set(self.candidate_ids)):
+            raise ValueError("DecisionBatch.candidate_ids must be unique")
+        proposal_ids = [item.id for item in self.entity_proposals]
+        if len(proposal_ids) != len(set(proposal_ids)):
+            raise ValueError("DecisionBatch entity proposal ids must be unique")
+        ontology_ids = [item.id for item in self.ontology_proposals]
+        if len(ontology_ids) != len(set(ontology_ids)):
+            raise ValueError("DecisionBatch ontology proposal ids must be unique")
+        identity = {
+            "candidate_ids": sorted(self.candidate_ids),
+            "entity_proposals": [item.model_dump(mode="json") for item in self.entity_proposals],
+            "ontology_proposals": [item.model_dump(mode="json") for item in self.ontology_proposals],
+            "reason": self.reason,
+        }
+        expected = "batch_" + hashlib.sha256(
+            json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()[:24]
+        if self.id and self.id != expected:
+            raise ValueError("DecisionBatch.id does not match its content")
+        object.__setattr__(self, "id", expected)
+        return self
+
+    @classmethod
+    def from_candidates(
+        cls,
+        candidates: list[KnowledgeCandidate],
+        *,
+        entity_proposals: list[EntityProposal] | None = None,
+        ontology_proposals: list[OntologyProposal] | None = None,
+        reason: str,
+        created_at: datetime | None = None,
+    ) -> DecisionBatch:
+        return cls(
+            candidate_ids=[candidate.id for candidate in candidates],
+            entity_proposals=entity_proposals or [],
+            ontology_proposals=ontology_proposals or [],
+            reason=reason,
+            created_at=created_at or datetime.now(UTC),
+        )
+
+    def validate_dependencies(
+        self,
+        candidates: list[KnowledgeCandidate],
+        active_knowledge: KnowledgeGraph,
+    ) -> list[str]:
+        """Validate all references before a batch can receive a review decision."""
+        errors: list[str] = []
+        by_id = {candidate.id: candidate for candidate in candidates}
+        missing = sorted(set(self.candidate_ids) - set(by_id))
+        errors.extend(f"unknown candidate reference {candidate_id!r}" for candidate_id in missing)
+        if len(by_id) != len(candidates):
+            errors.append("candidate references must be unique")
+
+        proposed_ids = {proposal.id for proposal in self.entity_proposals}
+        for proposal in self.entity_proposals:
+            if proposal.id in active_knowledge.entities:
+                errors.append(f"entity {proposal.id!r} already exists in active knowledge")
+            for concept_id in proposal.concept_ids:
+                if concept_id not in active_knowledge.concepts:
+                    errors.append(
+                        f"entity {proposal.id!r} references unknown concept {concept_id!r}"
+                    )
+
+        staged = active_knowledge.model_copy(deep=True)
+        for proposal in self.entity_proposals:
+            if proposal.id in staged.entities or any(
+                concept_id not in staged.concepts for concept_id in proposal.concept_ids
+            ):
+                continue
+            staged.entities[proposal.id] = Entity(
+                id=proposal.id,
+                labels=[proposal.label, *proposal.aliases],
+                instanceOf=proposal.concept_ids[0],
+                types=proposal.concept_ids[1:],
+                external_ids=proposal.external_ids,
+                description=proposal.description,
+            )
+
+        ontology_ids = {proposal.id for proposal in self.ontology_proposals}
+        batch_ids = set(self.candidate_ids) | proposed_ids | ontology_ids
+        for candidate_id in self.candidate_ids:
+            candidate = by_id.get(candidate_id)
+            if candidate is None:
+                continue
+            missing_dependencies = sorted(set(candidate.depends_on) - batch_ids)
+            errors.extend(
+                f"candidate {candidate.id!r} has unknown dependency {dependency!r}"
+                for dependency in missing_dependencies
+            )
+            if candidate.claim.kind != "fact":
+                if candidate.id not in ontology_ids:
+                    errors.append(
+                        f"candidate {candidate.id!r} requires an explicit ontology proposal"
+                    )
+                continue
+            assertion = candidate.claim.assertion
+            errors.extend(staged.validate_assertions([assertion]))
+        return list(dict.fromkeys(errors))
+
+
+class ReviewDecision(BaseModel):
+    """A human decision that is required for exceptional or destructive changes."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = ""
+    batch_id: str
+    decision: Literal["conflict", "replacement", "retraction", "ontology_change"]
+    approved: StrictBool
+    reviewer: str
+    reason: str
+    candidate_ids: list[str] = Field(default_factory=list)
+    assertion_ids: list[str] = Field(default_factory=list)
+    ontology_ids: list[str] = Field(default_factory=list)
+    recorded_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @field_validator("batch_id")
+    @classmethod
+    def _batch_id_is_safe(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("ReviewDecision.batch_id must not be empty")
+        return value
+
+    @field_validator("reviewer", "reason")
+    @classmethod
+    def _text_is_nonempty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("ReviewDecision audit fields must not be empty")
+        return value.strip()
+
+    @field_validator("recorded_at")
+    @classmethod
+    def _recorded_at_is_aware(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("ReviewDecision.recorded_at must include a timezone")
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def _validate_targets_and_assign_id(self) -> ReviewDecision:
+        target_sets = (self.candidate_ids, self.assertion_ids, self.ontology_ids)
+        for values in target_sets:
+            if len(values) != len(set(values)):
+                raise ValueError("ReviewDecision target references must be unique")
+        if not any(target_sets):
+            raise ValueError("ReviewDecision must name at least one target")
+        required = {
+            "conflict": self.candidate_ids,
+            "replacement": [*self.candidate_ids, *self.assertion_ids],
+            "retraction": self.assertion_ids,
+            "ontology_change": self.ontology_ids or self.candidate_ids,
+        }[self.decision]
+        if not required:
+            raise ValueError(f"{self.decision} review has no suitable target")
+        identity = self.model_dump(mode="json", exclude={"id"})
+        expected = "review_" + hashlib.sha256(
+            json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()[:24]
+        if self.id and self.id != expected:
+            raise ValueError("ReviewDecision.id does not match its content")
+        object.__setattr__(self, "id", expected)
+        return self
+
+    def validate_for(self, batch: DecisionBatch) -> list[str]:
+        errors: list[str] = []
+        if self.batch_id != batch.id:
+            errors.append("review decision references a different decision batch")
+        candidate_ids = set(batch.candidate_ids)
+        ontology_ids = {proposal.id for proposal in batch.ontology_proposals}
+        if set(self.candidate_ids) - candidate_ids:
+            errors.append("review decision references candidates outside the batch")
+        if set(self.ontology_ids) - ontology_ids:
+            errors.append("review decision references ontology proposals outside the batch")
+        return errors
 
 
 _Comparison = Literal["same", "conflict", "separate", "uncertain", "overlap"]
@@ -829,6 +1191,68 @@ class PromotionPolicy:
         return round(1.0 - residual_uncertainty, 3)
 
 
+class DecisionBatchService:
+    """Validate and persist reviewable batches without inventing replacement facts."""
+
+    def __init__(
+        self,
+        *,
+        repository: CandidateRepository,
+        active_knowledge: Callable[[], KnowledgeGraph],
+        policy: PromotionPolicy | None = None,
+    ) -> None:
+        self.repository = repository
+        self.active_knowledge = active_knowledge
+        self.policy = policy or PromotionPolicy()
+
+    def validate(self, batch: DecisionBatch) -> list[KnowledgeCandidate]:
+        try:
+            candidates = [self.repository.get(candidate_id) for candidate_id in batch.candidate_ids]
+        except FileNotFoundError as exc:
+            raise ValueError(f"Decision batch references a missing candidate: {exc}") from exc
+        errors = batch.validate_dependencies(candidates, self.active_knowledge())
+        if errors:
+            raise ValueError("Invalid decision batch:\n" + "\n".join(f"  - {error}" for error in errors))
+        return candidates
+
+    def stage(self, batch: DecisionBatch) -> DecisionBatch:
+        self.validate(batch)
+        return self.repository.save_decision_batch(batch)
+
+    def record_review(
+        self, batch: DecisionBatch, review: ReviewDecision
+    ) -> ReviewDecision:
+        candidates = self.validate(batch)
+        errors = review.validate_for(batch)
+        if errors:
+            raise ValueError("Invalid review decision:\n" + "\n".join(f"  - {error}" for error in errors))
+        self.repository.save_decision_batch(batch)
+        saved = self.repository.save_review_decision(review)
+        if review.approved and review.decision == "conflict":
+            for candidate in candidates:
+                if candidate.id in review.candidate_ids:
+                    self.repository.save(candidate.model_copy(update={"status": "conflict"}))
+        return saved
+
+    def recheck_after_source_withdrawal(
+        self,
+        candidate: KnowledgeCandidate,
+        withdrawn_evidence_ids: set[str],
+        *,
+        related_candidates: list[KnowledgeCandidate] | None = None,
+        evaluated_at: datetime | None = None,
+    ) -> PromotionDecision:
+        """Re-evaluate remaining evidence; withdrawal never creates a negative claim."""
+        remaining = [item for item in candidate.evidence if item.id not in withdrawn_evidence_ids]
+        revised = candidate.model_copy(update={"evidence": remaining})
+        return self.policy.evaluate(
+            revised,
+            active_knowledge=self.active_knowledge(),
+            related_candidates=related_candidates,
+            evaluated_at=evaluated_at,
+        )
+
+
 class ScholarPaper(BaseModel):
     """A publication discovered through Scholar, before claim extraction."""
 
@@ -841,6 +1265,7 @@ class ScholarPaper(BaseModel):
     publication_info: str | None = None
     year: int | None = None
     citations: int = 0
+    document: PublicationDocument | None = None
 
 
 class SerperScholarSearch:
@@ -902,6 +1327,44 @@ def _optional_int(value: object) -> int | None:
         return None
 
 
+class ExtractedEvidence(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    paper_index: StrictInt = Field(ge=0)
+    excerpt: str
+    stance: Literal["support", "contradict"] = "support"
+
+    @field_validator("excerpt")
+    @classmethod
+    def _excerpt_is_nonempty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("extracted evidence excerpt must not be empty")
+        return value
+
+
+class ExtractedClaim(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    subject: str
+    predicate: str
+    value: StrictBool
+    kind: Literal["fact", "concept", "property", "rule"] = "fact"
+    evidence: list[ExtractedEvidence] = Field(default_factory=list)
+
+    @field_validator("subject", "predicate")
+    @classmethod
+    def _identifier_is_nonempty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("extracted identifiers must not be empty")
+        return value.strip()
+
+
+class ExtractedClaims(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    claims: list[ExtractedClaim] = Field(default_factory=list)
+
+
 class OpenAIClaimExtractor:
     """Use an LLM only to extract structured claims and paper-local evidence."""
 
@@ -911,6 +1374,7 @@ class OpenAIClaimExtractor:
         api_key: str | None = None,
         client: object | None = None,
         model: str = "gpt-4o-mini",
+        grounder: object | None = None,
     ) -> None:
         if client is None:
             from openai import OpenAI
@@ -921,15 +1385,23 @@ class OpenAIClaimExtractor:
             client = OpenAI(api_key=key, timeout=30.0)
         self.client = client
         self.model = model
+        self.grounder = grounder
 
     def extract(
         self,
         topic: GrowthTopic,
         papers: list[ScholarPaper],
+        *,
+        kg_context: list[dict[str, object]] | None = None,
     ) -> list[KnowledgeCandidate]:
         if not papers:
             return []
-        paper_payload = [paper.model_dump(mode="json") for paper in papers]
+        paper_payload = []
+        for paper in papers:
+            payload = paper.model_dump(mode="json", exclude={"document"})
+            payload["text"] = paper.document.text if paper.document is not None else paper.snippet
+            payload["document_id"] = paper.document.document_id if paper.document is not None else None
+            paper_payload.append(payload)
         response = self.client.chat.completions.create(
             model=self.model,
             temperature=0.0,
@@ -939,7 +1411,7 @@ class OpenAIClaimExtractor:
                     "role": "system",
                     "content": (
                         "Extract only claims explicitly supported or contradicted by the supplied "
-                        "publication snippets. Return JSON with a claims list. Each claim has subject, "
+                        "publication text. Return JSON with a claims list. Each claim has subject, "
                         "predicate, boolean value, kind (fact/concept/property/rule), and evidence. "
                         "Each evidence item has only paper_index, an exact excerpt, and optional stance "
                         "(support/contradict). Do not extract or invent publication metadata, and do not "
@@ -949,7 +1421,11 @@ class OpenAIClaimExtractor:
                 {
                     "role": "user",
                     "content": json.dumps(
-                        {"topic": topic.model_dump(mode="json"), "papers": paper_payload},
+                        {
+                            "topic": topic.model_dump(mode="json"),
+                            "papers": paper_payload,
+                            "kg_context": kg_context or [],
+                        },
                         ensure_ascii=False,
                     ),
                 },
@@ -958,30 +1434,67 @@ class OpenAIClaimExtractor:
         raw = response.choices[0].message.content or "{}"
         raw = re.sub(r"^```(?:json)?", "", raw.strip(), flags=re.IGNORECASE)
         raw = re.sub(r"```$", "", raw.strip()).strip()
-        data = json.loads(raw)
+        try:
+            extracted_claims = ExtractedClaims.model_validate(json.loads(raw))
+        except Exception as exc:
+            raise ValueError(f"LLM extraction output is invalid: {exc}") from exc
 
         candidates: list[KnowledgeCandidate] = []
-        for extracted in data.get("claims", []):
+        for extracted in extracted_claims.claims:
+            subject = extracted.subject
+            predicate = extracted.predicate
+            if self.grounder is not None:
+                from m1.grounder import GrounderConfig
+
+                subject_term = self.grounder.ground(
+                    subject,
+                    GrounderConfig(node_type_filter="entity"),
+                    context=kg_context or [],
+                )
+                predicate_term = self.grounder.ground(
+                    predicate,
+                    GrounderConfig(node_type_filter="property"),
+                    context=kg_context or [],
+                )
+                if subject_term.symbol_id is None or predicate_term.symbol_id is None:
+                    raise ValueError("LLM identity could not be resolved by the existing grounder")
+                subject = subject_term.symbol_id
+                predicate = predicate_term.symbol_id
             claim = KnowledgeClaim(
-                subject=extracted["subject"],
-                predicate=extracted["predicate"],
-                value=bool(extracted["value"]),
+                subject=subject,
+                predicate=predicate,
+                value=extracted.value,
                 domain=topic.domain,
-                kind=extracted.get("kind", "fact"),
+                kind=extracted.kind,
             )
             evidence: list[Evidence] = []
-            for extracted_evidence in extracted.get("evidence", []):
-                index = int(extracted_evidence["paper_index"])
+            for extracted_evidence in extracted.evidence:
+                index = extracted_evidence.paper_index
                 if not 0 <= index < len(papers):
-                    continue
+                    raise ValueError(f"LLM evidence references invalid paper index {index}")
                 paper = papers[index]
+                excerpt = extracted_evidence.excerpt[:500]
+                document_id = None
+                passage_start = None
+                passage_end = None
+                if paper.document is not None:
+                    passage_start = paper.document.text.find(excerpt)
+                    if passage_start < 0:
+                        raise ValueError(
+                            f"LLM evidence excerpt is not present in document {paper.document.document_id}"
+                        )
+                    passage_end = passage_start + len(excerpt)
+                    document_id = paper.document.document_id
                 evidence.append(
                     Evidence(
                         work_id=paper.work_id,
                         title=paper.title,
                         url=paper.url,
-                        excerpt=str(extracted_evidence.get("excerpt", paper.snippet))[:500],
-                        stance=extracted_evidence.get("stance", "support"),
+                        excerpt=excerpt,
+                        document_id=document_id,
+                        passage_start=passage_start,
+                        passage_end=passage_end,
+                        stance=extracted_evidence.stance,
                     )
                 )
             candidates.append(KnowledgeCandidate(claim=claim, evidence=evidence))
@@ -989,10 +1502,10 @@ class OpenAIClaimExtractor:
 
 
 class YamlFactPromoter:
-    """Promote approved facts into the existing versioned YAML source of truth."""
+    """Promote approved facts into the common staged publication path."""
 
     def __init__(self, project_root: Path) -> None:
-        self.project_root = project_root
+        self.project_root = project_root.resolve()
 
     def promote(
         self,
@@ -1006,6 +1519,36 @@ class YamlFactPromoter:
         ):
             raise ValueError("Only boolean facts can be promoted automatically")
         evaluated_at = evaluated_at or datetime.now(UTC)
+        if (self.project_root / "ontology").exists():
+            self._publish_staged(candidate, evaluated_at)
+        else:
+            # Minimal isolated fixtures intentionally lack the full runtime tree.
+            self._promote_files(candidate, evaluated_at)
+
+    def _publish_staged(
+        self, candidate: KnowledgeCandidate, evaluated_at: datetime
+    ) -> None:
+        from m3.build import _SOURCE_DIRS, stage_build
+        from m3.publisher import Publisher
+
+        with tempfile.TemporaryDirectory(prefix="logos-promotion-") as directory:
+            source_root = Path(directory)
+            for source_dir in _SOURCE_DIRS:
+                source = self.project_root / source_dir
+                if source.exists():
+                    shutil.copytree(source, source_root / source_dir)
+            worker = YamlFactPromoter(source_root)
+            worker._promote_files(candidate, evaluated_at)
+            artifacts = stage_build(self.project_root, source_root=source_root)
+            Publisher(self.project_root).publish(
+                artifacts,
+                candidate_statuses={candidate.id: "promoted"},
+                status_updater=lambda _candidate_id, _status: None,
+            )
+
+    def _promote_files(
+        self, candidate: KnowledgeCandidate, evaluated_at: datetime
+    ) -> None:
         supported = [
             (evidence, evidence.verified_metadata, evidence.score_at(evaluated_at))
             for evidence in candidate.evidence
@@ -1129,6 +1672,10 @@ class GrowthConfig(BaseModel):
     max_queries: int = Field(default=10, ge=1)
     max_papers: int = Field(default=20, ge=1)
     max_promotions: int = Field(default=5, ge=0)
+    max_llm_calls: int = Field(default=20, ge=0)
+    max_document_bytes: int = Field(default=2_000_000, ge=1)
+    max_context_nodes: int = Field(default=32, ge=0)
+    max_context_chars: int = Field(default=20_000, ge=1)
     dry_run: bool = False
     minimum_sources: int = Field(default=2, ge=2)
     source_sts_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
@@ -1142,10 +1689,16 @@ class GrowthReport(BaseModel):
     evaluated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     queries: int = 0
     papers: int = 0
+    documents: int = 0
+    llm_calls: int = 0
+    context_nodes: int = 0
     candidates: int = 0
     promotions: int = 0
     planned_promotions: int = 0
+    source_version: str | None = None
+    published_version: str | None = None
     skipped_topics: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
 
 
 class ScholarSearch(Protocol):
@@ -1154,7 +1707,11 @@ class ScholarSearch(Protocol):
 
 class ClaimExtractor(Protocol):
     def extract(
-        self, topic: GrowthTopic, papers: list[ScholarPaper]
+        self,
+        topic: GrowthTopic,
+        papers: list[ScholarPaper],
+        *,
+        kg_context: list[dict[str, object]] | None = None,
     ) -> list[KnowledgeCandidate]: ...
 
 
@@ -1176,6 +1733,9 @@ class GrowthService:
         promoter: CandidatePromoter,
         policy: PromotionPolicy,
         active_knowledge: Callable[[], KnowledgeGraph],
+        document_loader: Callable[[ScholarPaper], PublicationDocument | None] | None = None,
+        context_provider: Callable[[GrowthTopic], list[dict[str, object]]] | None = None,
+        version_provider: Callable[[], str | None] | None = None,
     ) -> None:
         self.search = search
         self.extractor = extractor
@@ -1183,9 +1743,27 @@ class GrowthService:
         self.promoter = promoter
         self.policy = policy
         self.active_knowledge = active_knowledge
+        self.document_loader = document_loader
+        self.context_provider = context_provider
+        self.version_provider = version_provider
+
+    def _extract(
+        self,
+        topic: GrowthTopic,
+        papers: list[ScholarPaper],
+        kg_context: list[dict[str, object]],
+    ) -> list[KnowledgeCandidate]:
+        try:
+            return self.extractor.extract(topic, papers, kg_context=kg_context)
+        except TypeError as exc:
+            if "kg_context" not in str(exc) and "keyword" not in str(exc):
+                raise
+            return self.extractor.extract(topic, papers)
 
     def run(self, topics: list[GrowthTopic], config: GrowthConfig) -> GrowthReport:
         report = GrowthReport()
+        if self.version_provider is not None:
+            report.source_version = self.version_provider()
         for topic in topics:
             if config.mode == "bounded" and topic.domain not in config.allowed_domains:
                 report.skipped_topics.append(topic.query)
@@ -1195,16 +1773,47 @@ class GrowthService:
 
             paper_budget = config.max_papers - report.papers
             papers = self.search.search(topic.query, paper_budget)[:paper_budget]
+            if self.document_loader is not None:
+                enriched: list[ScholarPaper] = []
+                for paper in papers:
+                    document = self.document_loader(paper)
+                    if document is not None and len(document.text.encode("utf-8")) > config.max_document_bytes:
+                        report.errors.append(
+                            f"{topic.query}: document {document.document_id} exceeds max_document_bytes"
+                        )
+                        continue
+                    if document is not None:
+                        report.documents += 1
+                    enriched.append(paper.model_copy(update={"document": document}))
+                papers = enriched
             report.queries += 1
             report.papers += len(papers)
+            kg_context = self.context_provider(topic) if self.context_provider is not None else []
+            kg_context = kg_context[: config.max_context_nodes]
+            context_chars = 0
+            bounded_context: list[dict[str, object]] = []
+            for item in kg_context:
+                item_chars = len(json.dumps(item, ensure_ascii=False))
+                if context_chars + item_chars > config.max_context_chars:
+                    break
+                bounded_context.append(item)
+                context_chars += item_chars
+            kg_context = bounded_context
+            report.context_nodes += len(kg_context)
+            if report.llm_calls >= config.max_llm_calls:
+                report.errors.append("LLM call budget exhausted")
+                break
+            report.llm_calls += 1
 
-            for candidate in self.extractor.extract(topic, papers):
+            for candidate in self._extract(topic, papers, kg_context):
                 report.candidates += 1
                 candidate = (
                     self.repository.merge(candidate)
                     if config.dry_run
                     else self.repository.save(candidate)
                 )
+                if candidate.status == "promoted":
+                    continue
                 decision = self.policy.evaluate(
                     candidate,
                     related_candidates=self.repository.related_candidates(candidate),
@@ -1228,7 +1837,42 @@ class GrowthService:
                 if not config.dry_run and candidate.status != "pending":
                     self.repository.save(candidate)
 
+        if self.version_provider is not None:
+            report.published_version = self.version_provider()
         return report
+
+def create_growth_service(project_root: Path) -> GrowthService:
+    """Create the one controlled growth path used by explicit legacy entrypoints."""
+    from m1.grounder import Grounder
+    from m3.runtime import published_version
+    from .publications import build_kg_context, fetch_publication
+
+    root = project_root.resolve()
+    document_loader = None
+    if os.getenv("LOGOS_ENABLE_DOCUMENT_FETCH") == "1":
+        def load_document(paper: ScholarPaper) -> PublicationDocument | None:
+            result = fetch_publication(
+                paper.url,
+                canonical_work_id=paper.work_id,
+            )
+            return result.document
+
+        document_loader = load_document
+
+    return GrowthService(
+        search=SerperScholarSearch(api_key=os.environ["SERPER_API_KEY"]),
+        extractor=OpenAIClaimExtractor(
+            api_key=os.environ["OPENAI_API_KEY"],
+            grounder=Grounder(root),
+        ),
+        repository=CandidateRepository(root / "candidates"),
+        promoter=YamlFactPromoter(root),
+        policy=PromotionPolicy(),
+        active_knowledge=lambda: load_kg(root),
+        document_loader=document_loader,
+        context_provider=lambda topic: build_kg_context(root, topic.query.split()).nodes,
+        version_provider=lambda: published_version(root),
+    )
 
 
 def load_growth_config(path: Path) -> GrowthConfig:
@@ -1251,6 +1895,10 @@ def _argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-queries", type=int, default=None)
     parser.add_argument("--max-papers", type=int, default=None)
     parser.add_argument("--max-promotions", type=int, default=None)
+    parser.add_argument("--max-llm-calls", type=int, default=None)
+    parser.add_argument("--max-document-bytes", type=int, default=None)
+    parser.add_argument("--max-context-nodes", type=int, default=None)
+    parser.add_argument("--max-context-chars", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true", default=None)
     return parser
 
@@ -1267,6 +1915,10 @@ def main(argv: list[str] | None = None) -> int:
         "max_queries": args.max_queries,
         "max_papers": args.max_papers,
         "max_promotions": args.max_promotions,
+        "max_llm_calls": args.max_llm_calls,
+        "max_document_bytes": args.max_document_bytes,
+        "max_context_nodes": args.max_context_nodes,
+        "max_context_chars": args.max_context_chars,
         "dry_run": args.dry_run,
     }
     base.update({key: value for key, value in overrides.items() if value is not None})
@@ -1278,6 +1930,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("SERPER_API_KEY is required")
     if not openai_key:
         parser.error("OPENAI_API_KEY is required")
+
+    from m3.runtime import published_version
 
     service = GrowthService(
         search=SerperScholarSearch(api_key=serper_key),
@@ -1291,6 +1945,7 @@ def main(argv: list[str] | None = None) -> int:
             conflict_margin=config.conflict_margin,
         ),
         active_knowledge=lambda: load_kg(project_root),
+        version_provider=lambda: published_version(project_root),
     )
     topics = [GrowthTopic(query=query, domain=args.domain) for query in args.topic]
     report = service.run(topics, config)

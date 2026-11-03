@@ -374,3 +374,19 @@ etc. directly. A sample config lives at `.mcp.json.example`.
   bootstrap and verify facts autonomously
 - **Target scale:** 10k - 1M facts, domain-specific expert system
   (not web-scale)
+
+## Evidence-aware growth (Offline-Pilot)
+
+Der Wachstumszyklus schreibt nicht direkt in den aktiven KG: `GrowthService` legt Kandidaten ab, prüft Quellen und veröffentlicht einen vollständigen YAML/ASP/Kuzu/Lance-Stand über Staging und den lokalen Publisher. `truth_status` unterscheidet `confirmed`, `refuted`, `unknown` und `conflicted`; `holds` ist bei Nichtwissen und Konflikt `null`.
+
+```bash
+uv run python -m orchestrator.knowledge_growth --help
+uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed --project-root .
+uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed --project-root . --approve
+uv run python -m m3.migration --project-root .
+uv run python -m m3.migration --project-root . --apply --confirm
+uv run python -m m3.publisher --project-root . --recover
+uv run python -m orchestrator.pilot
+```
+
+Seed-Import und Migration sind standardmäßig Vorschauen; Live-Abruf ist opt-in. Publikations-Snippets dienen nur der Entdeckung. Der Biologie-Pilot ist offline reproduzierbar, aber kein Generalisierungs- oder wissenschaftlicher Wahrheitsnachweis.

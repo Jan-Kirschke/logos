@@ -9,6 +9,10 @@ allowed_domains:
 max_queries: 10
 max_papers: 20
 max_promotions: 5
+max_llm_calls: 20
+max_document_bytes: 2000000
+max_context_nodes: 32
+max_context_chars: 20000
 dry_run: false
 
 minimum_sources: 2

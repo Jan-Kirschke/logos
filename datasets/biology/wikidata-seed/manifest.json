@@ -1,0 +1,48 @@
+{
+  "dataset_id": "biology-wikidata-seed",
+  "version": "0.1.0",
+  "domain": "biology",
+  "source": "Wikidata",
+  "source_url": "https://www.wikidata.org/",
+  "retrieved_at": "2026-10-17T00:00:00Z",
+  "snapshot_file": "snapshot.jsonl",
+  "snapshot_sha256": "b9e504d406902eba50db3a9dba6613540bb19b88a9897786b882e332a199e86f",
+  "allowed_qids": [
+    "Q30034",
+    "Q5113",
+    "Q93208"
+  ],
+  "item_count": 3,
+  "max_items": 3,
+  "max_statements": 3,
+  "mapping_version": "biology-local-0.1",
+  "property_mappings": {
+    "P31": "instance_of",
+    "P279": "subclass_of"
+  },
+  "type_mappings": {
+    "Q16521": "animal",
+    "Q729": "animal"
+  },
+  "mappings": [
+    {
+      "qid": "Q30034",
+      "local_id": "honeybee",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q5113",
+      "local_id": "bird",
+      "local_kind": "concept",
+      "expected_entity_kind": "class"
+    },
+    {
+      "qid": "Q93208",
+      "local_id": "emu_bird",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    }
+  ],
+  "is_frozen": true
+}

@@ -12,6 +12,7 @@ import torch
 from m3.build_lance import open_table
 from m3.embed import EMBEDDING_DIM, embed_texts
 from m3.loader import load_kg
+from m3.runtime import published_version
 
 from .dataset import DatasetConfig, expand_vector, get_node_sts
 from .lir import LIRNode
@@ -70,6 +71,7 @@ def build_sequence_for(
         sequence: (1, max_seq_len, 385) -- batch of 1
         length:   the real (non-padded) length, as a Python int
     """
+    published_version(project_root)
     kg = load_kg(project_root)
 
     # Load Siamese Formula Encoder

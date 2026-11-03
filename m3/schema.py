@@ -57,6 +57,7 @@ class Concept(BaseModel):
 
     id: str
     label: str
+    aliases: list[str] = Field(default_factory=list)
     subClassOf: list[str] = Field(default_factory=list)
     description: str | None = None
     external_ids: dict[str, str] = Field(default_factory=dict)
@@ -67,6 +68,15 @@ class Concept(BaseModel):
     @classmethod
     def _id_is_asp_safe(cls, v: str) -> str:
         return _check_ident(v, "Concept.id")
+
+    @field_validator("aliases")
+    @classmethod
+    def _aliases_are_nonempty_and_unique(cls, values: list[str]) -> list[str]:
+        if any(not value.strip() for value in values):
+            raise ValueError("Concept.aliases must not contain empty values")
+        if len(values) != len(set(values)):
+            raise ValueError("Concept.aliases must be unique")
+        return values
 
     @field_validator("subClassOf")
     @classmethod

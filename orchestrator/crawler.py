@@ -8,18 +8,47 @@ from pathlib import Path
 
 from m3.bootstrapper import OntologyBootstrapper
 
-from .knowledge_growth import SerperScholarSearch
+from .knowledge_growth import (
+    GrowthConfig,
+    GrowthService,
+    GrowthTopic,
+    SerperScholarSearch,
+    create_growth_service,
+)
 
 
 class ScholarCrawler:
     """Sammelt Recherchehinweise und legt Extraktionen außerhalb des KG ab."""
 
-    def __init__(self, *, project_root: Path | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        project_root: Path | None = None,
+        growth_service: GrowthService | None = None,
+    ) -> None:
         self.serper_api_key = os.getenv("SERPER_API_KEY")
         self.bootstrapper = OntologyBootstrapper(project_root=project_root)
+        self.growth_service = growth_service
 
     def crawl_and_bootstrap(self, topic: str) -> bool:
         """False bedeutet keine Veröffentlichung, auch bei abgelegten Vorschlägen."""
+        service = self.growth_service
+        if service is None and os.getenv("OPENAI_API_KEY"):
+            try:
+                service = create_growth_service(self.bootstrapper.repository.root.parent)
+            except Exception as exc:
+                print(f"[Crawler] GrowthService nicht verfügbar: {type(exc).__name__}")
+        if service is not None:
+            report = service.run(
+                [GrowthTopic(query=topic, domain="biology")],
+                GrowthConfig(
+                    mode="open",
+                    max_queries=1,
+                    max_papers=4,
+                    max_promotions=1,
+                ),
+            )
+            return report.promotions > 0
         if not self.serper_api_key:
             print("[Crawler] SERPER_API_KEY fehlt; keine Recherche ausgeführt.")
             return False

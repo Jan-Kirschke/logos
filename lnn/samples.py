@@ -6,7 +6,6 @@ from non-applicable rules). See DOCS.md 2.4.2.
 
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -14,6 +13,7 @@ from pathlib import Path
 import clingo
 
 from m3.loader import load_kg
+from m3.runtime import published_version
 from m3.schema import KnowledgeGraph
 
 
@@ -27,8 +27,9 @@ class SampleKind(str, Enum):
 class Sample:
     entity: str
     predicate: str
-    label: int  # 1 for consistent, 0 for inconsistent
+    label: int  # 1 for confirmed, 0 for explicitly refuted
     kind: SampleKind
+    truth_status: str = "confirmed"
 
 
 def _stable_model(program_path: Path) -> dict[str, set[str]]:
@@ -65,6 +66,7 @@ def generate_samples(
         easy_neg_multiplier: Number of easy negatives sampled, as a
             multiple of (positives + hard_negatives). Set to 0 to skip.
     """
+    published_version(project_root)
     kg: KnowledgeGraph = load_kg(project_root)
     by_pred = _stable_model(project_root / "build" / "program.lp")
 
@@ -72,53 +74,39 @@ def generate_samples(
     # rules (can_fly, live_birth, ...). Extending to property predicates
     # is straightforward but deferred.
     rule_predicates = {r.consequent_predicate for r in kg.rules.values()}
-    predicate_to_rule = {
-        r.consequent_predicate: r for r in kg.rules.values()
-    }
-
     samples: list[Sample] = []
     used_pairs: set[tuple[str, str]] = set()
 
-    # Positives: atoms in the stable model.
+    def support_pairs(name: str) -> set[tuple[str, str]]:
+        pairs: set[tuple[str, str]] = set()
+        for raw in by_pred.get(name, set()):
+            values = [part.strip() for part in raw.split(",")]
+            if len(values) >= 2:
+                pairs.add((values[0], values[1]))
+        return pairs
+
+    positive_support = support_pairs("positive_support")
+    negative_support = support_pairs("negative_support")
+    conflicted = support_pairs("conflicted_predicate")
+
+    # Only stable-model positives without a negative/conflict counterpart are confirmed.
     for pred in rule_predicates:
         for ent in sorted(by_pred.get(pred, set())):
-            samples.append(Sample(ent, pred, 1, SampleKind.POSITIVE))
-            used_pairs.add((ent, pred))
-
-    # Hard negatives: entity in antecedent_population AND in ab_marker
-    # (the default would fire but is explicitly blocked, e.g. pingu/can_fly).
-    for r in kg.rules.values():
-        antecedent_pop = by_pred.get(r.antecedent_concept, set())
-        blocked = by_pred.get(r.ab_marker, set())
-        for ent in sorted(antecedent_pop & blocked):
-            pair = (ent, r.consequent_predicate)
-            if pair in used_pairs:
+            pair = (pred, ent)
+            if pair in conflicted or pair in negative_support:
                 continue
-            samples.append(
-                Sample(ent, r.consequent_predicate, 0, SampleKind.HARD_NEGATIVE)
-            )
+            samples.append(Sample(ent, pred, 1, SampleKind.POSITIVE, "confirmed"))
             used_pairs.add(pair)
 
-    # Easy negatives: predicate's antecedent is not satisfied (e.g. rex/can_fly).
-    rng = random.Random(rng_seed)
-    n_target = int((len(samples)) * easy_neg_multiplier)
-    all_entities = sorted(kg.entities)
-    candidates: list[tuple[str, str]] = []
-    for ent in all_entities:
-        for pred in rule_predicates:
-            pair = (ent, pred)
-            if pair in used_pairs:
-                continue
-            r = predicate_to_rule[pred]
-            if ent in by_pred.get(r.antecedent_concept, set()):
-                # Antecedent satisfied: would be a stable-model positive, not easy negative.
-                continue
-            candidates.append(pair)
-    rng.shuffle(candidates)
-    for ent, pred in candidates[:n_target]:
-        samples.append(Sample(ent, pred, 0, SampleKind.EASY_NEGATIVE))
-        used_pairs.add((ent, pred))
+    # Explicit negative support is trainable; a blocked default alone is unknown.
+    for pred, ent in sorted(negative_support):
+        pair = (pred, ent)
+        if pair in used_pairs or pair in conflicted:
+            continue
+        samples.append(Sample(ent, pred, 0, SampleKind.HARD_NEGATIVE, "refuted"))
+        used_pairs.add(pair)
 
+    # Do not synthesize easy negatives from absent derivations: absence is unknown.
     return samples
 
 

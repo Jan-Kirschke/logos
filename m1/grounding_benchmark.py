@@ -17,6 +17,7 @@ from typing import Any
 from m1.grounder import Grounder, GrounderConfig
 from m1.ir import GroundedTerm
 from m3.loader import load_kg
+from m3.runtime import published_version
 from m3.schema import KnowledgeGraph
 
 _NODE_MAPS = {
@@ -419,6 +420,7 @@ def run_benchmark(
     top_k: int = 5,
 ) -> dict[str, Any]:
     """Validate first, then evaluate and write reports only after success."""
+    published_version(project_root)
     kg = load_kg(project_root)
     dataset = load_dataset(dataset_dir, kg)
     index_path = project_root / "build" / "kg.lance"

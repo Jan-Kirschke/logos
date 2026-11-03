@@ -873,6 +873,39 @@ steht im Plan-File unter §1 (Architektur), §2.1 (DB-Wahl), §2.5 (M2),
 
 ---
 
+## 4. Evidence-aware growth und Offline-Kommandos
+
+### 4.1 Sicherheitsvertrag
+
+Automatische Recherche schreibt nur Kandidaten. `m3.tools` liefert `truth_status` (`confirmed`, `refuted`, `unknown`, `conflicted`) und setzt `holds` bei `unknown`/`conflicted` auf `null`; fehlende Ableitung ist keine Negation. Kandidaten, Quellen, Dokumentpassagen und Review-Entscheidungen bleiben auditierbar.
+
+### 4.2 Staging, Veröffentlichung und Recovery
+
+`uv run python -m m3.build` baut zunächst einen separaten Stand mit gemeinsamem YAML-Fingerprint und veröffentlicht ihn erst nach erfolgreichem ASP-, Kuzu- und Lance-Build. `m3.publisher` koordiniert Leser/Schreiber über `.publication.lock`, Journal und Backups. Bei einem Abbruch:
+
+```bash
+uv run python -m m3.publisher --project-root . --recover
+```
+
+Manuelle YAML-Änderungen nach einer Veröffentlichung erzeugen einen Baseline-Konflikt und werden nicht stillschweigend gelesen.
+
+### 4.3 Seed und Migration
+
+```bash
+uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed --project-root .
+uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed --project-root . --approve
+uv run python -m m3.migration --project-root .
+uv run python -m m3.migration --project-root . --apply --confirm
+```
+
+Der Wikidata-Seed ist begrenzt und eingefroren; die Vorschau ist mutationsfrei. Migrationen verlangen `--confirm`, sichern betroffene Dateien und müssen beim zweiten Lauf ein No-op sein. `Wikidata` wird als Herkunft erfasst, nicht als erfundenes Peer Review.
+
+### 4.4 Pilotgrenzen
+
+`uv run python -m orchestrator.pilot` führt den Offline-Biologie-Pilot über Seed, zwei Wachstumsläufe, Konfliktkontrollen und historische Revisionen aus. Der Pilot belegt nur die eingefrorenen Fixtures. Live-Publikationsabruf ist ausschließlich über den ausdrücklich aktivierten Dry-run vorgesehen. LNN-Training bleibt optional; unbekannte oder widersprüchliche Labels werden nicht als binäre Negative trainiert.
+
+---
+
 ## 5. Glossar
 
 | Begriff | Bedeutung |

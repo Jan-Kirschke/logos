@@ -15,6 +15,7 @@ os.environ["RUST_LOG"] = "error"
 from m3.build_lance import open_table
 from m3.embed import embed_texts
 from m3.loader import load_kg
+from m3.runtime import published_version
 from m3.schema import KnowledgeGraph, normalize_alias
 
 from .ir import GraphEvidence, GroundedTerm, GroundingCandidate
@@ -64,8 +65,9 @@ class Grounder:
     """Grounding entry point. Holds the KG + LanceDB connection."""
 
     def __init__(self, project_root: Path) -> None:
-        self.project_root = project_root
-        self._kg: KnowledgeGraph = load_kg(project_root)
+        self.project_root = project_root.resolve()
+        published_version(self.project_root)
+        self._kg: KnowledgeGraph = load_kg(self.project_root)
         self._lance = open_table(project_root / "build" / "kg.lance")
 
         # Keep every lexical hit. A dict[str, tuple] silently discarded
@@ -75,6 +77,8 @@ class Grounder:
         for cid, c in self._kg.concepts.items():
             self._add_lexicon(cid, cid, "concept")
             self._add_lexicon(c.label, cid, "concept")
+            for alias in c.aliases:
+                self._add_lexicon(alias, cid, "concept")
         for pid, p in self._kg.properties.items():
             self._add_lexicon(pid, pid, "property")
             self._add_lexicon(p.label, pid, "property")
@@ -527,7 +531,12 @@ class Grounder:
         return self._select_with_context(surface, candidates, config, context_items)
 
 
-@functools.lru_cache(maxsize=1)
-def default_grounder() -> Grounder:
+@functools.lru_cache(maxsize=2)
+def _default_grounder(version: str | None) -> Grounder:
     project_root = Path(__file__).resolve().parent.parent
     return Grounder(project_root)
+
+
+def default_grounder() -> Grounder:
+    project_root = Path(__file__).resolve().parent.parent
+    return _default_grounder(published_version(project_root))

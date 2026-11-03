@@ -22,6 +22,7 @@ from .build_lance import open_table
 from .embed import embed_texts
 from .loader import load_kg
 from .query import query_assertions as _query_assertions
+from .runtime import published_version
 from .schema import (
     AssertionCondition,
     AssertionValue,
@@ -37,20 +38,35 @@ def _project_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-@lru_cache(maxsize=1)
-def _kg() -> KnowledgeGraph:
+def _runtime_version() -> str | None:
+    return published_version(_project_root())
+
+
+@lru_cache(maxsize=2)
+def _kg(version: str | None = None) -> KnowledgeGraph:
     return load_kg(_project_root())
 
 
-@lru_cache(maxsize=1)
-def _kuzu_conn() -> kuzu.Connection:
+@lru_cache(maxsize=2)
+def _kuzu_conn(version: str | None = None) -> kuzu.Connection:
     db = kuzu.Database(str(_project_root() / "build" / "kg.kuzu"), read_only=True)
     return kuzu.Connection(db)
 
 
-@lru_cache(maxsize=1)
-def _lance_table():
+@lru_cache(maxsize=2)
+def _lance_table(version: str | None = None):
     return open_table(_project_root() / "build" / "kg.lance")
+
+
+def _runtime_kg() -> KnowledgeGraph:
+    version = _runtime_version()
+    try:
+        return _kg(version)
+    except TypeError as exc:
+        # Keep small test doubles and older integrations that expose _kg() working.
+        if "positional" not in str(exc) and "argument" not in str(exc):
+            raise
+        return _kg()
 
 
 def search_kg(
@@ -71,7 +87,7 @@ def search_kg(
     if node_type and node_type not in ("concept", "entity", "property"):
         return {"error": f"node_type must be one of concept/entity/property, got {node_type!r}"}
 
-    table = _lance_table()
+    table = _lance_table(_runtime_version())
     [vec] = embed_texts([query])
     q = table.search(vec).limit(limit).select(["node_id", "node_type", "text"])
     if node_type:
@@ -102,7 +118,7 @@ def get_node(node_id: str) -> dict:
         A dict whose shape depends on node_type. Each variant includes
         `node_type` so the caller can branch.
     """
-    kg = _kg()
+    kg = _runtime_kg()
 
     if node_id in kg.concepts:
         c = kg.concepts[node_id]
@@ -223,7 +239,7 @@ def _ancestors(kg: KnowledgeGraph, cid: str) -> list[str]:
 def list_concepts() -> dict:
     """Return the full concept hierarchy as a parent->children mapping
     plus a list of root concepts (those without a parent)."""
-    kg = _kg()
+    kg = _runtime_kg()
     children: dict[str, list[str]] = {}
     for cid, c in kg.concepts.items():
         for parent in c.subClassOf:
@@ -238,7 +254,7 @@ def list_concepts() -> dict:
 
 def list_rules() -> dict:
     """Return all defeasible rules with their structure and known exceptions."""
-    kg = _kg()
+    kg = _runtime_kg()
     rules = []
     for rid in sorted(kg.rules):
         r = kg.rules[rid]
@@ -287,7 +303,7 @@ def query_assertions(
             else None
         )
         result = _query_assertions(
-            _kg(),
+            _runtime_kg(),
             subject=subject,
             predicate=predicate,
             object=value,
@@ -313,6 +329,7 @@ def query(predicate: str, entity: str | None = None) -> dict:
         A focused query returns truth_status, nullable holds, reason and origin.
         A predicate-only query returns only universally supported entities.
     """
+    _runtime_version()
     program_path = _project_root() / "build" / "program.lp"
     if not program_path.exists():
         return {"error": f"ASP program not found at {program_path}; run `python -m m3.build`"}
@@ -340,7 +357,7 @@ def query(predicate: str, entity: str | None = None) -> dict:
         return {"predicate": predicate, "entities": matching}
 
     evaluation = evaluate_predicate_models(models, predicate, entity)
-    kg = _kg()
+    kg = _runtime_kg()
     reason = evaluation.reason
     if evaluation.truth_status == "confirmed":
         reason = _explain(kg, by_pred, predicate, entity, True)
@@ -477,7 +494,7 @@ def query_cypher(cypher: str) -> dict:
         if forbidden in lowered:
             return {"error": f"query is not read-only ({forbidden.strip()!r} detected)"}
     try:
-        conn = _kuzu_conn()
+        conn = _kuzu_conn(_runtime_version())
         result = conn.execute(cypher)
         cols = list(result.get_column_names())
         rows: list[list] = []

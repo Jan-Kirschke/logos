@@ -34,12 +34,16 @@ def _trained_lnn():
     """Train (and cache) the LNN. Returns None if the `lnn` extra is absent."""
     global _LNN_AVAILABLE
     try:
-        from lnn.train import train as train_lnn
+        from lnn.train import TrainingUnavailable, train as train_lnn
     except ImportError:
         _LNN_AVAILABLE = False
         return None
     _LNN_AVAILABLE = True
-    model, _ds, _samples, _outcome = train_lnn(_project_root())
+    try:
+        model, _ds, _samples, _outcome = train_lnn(_project_root())
+    except TrainingUnavailable:
+        _LNN_AVAILABLE = False
+        return None
     return model
 
 

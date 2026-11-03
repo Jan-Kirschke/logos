@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from m3.loader import load_kg
+from m3.runtime import published_version
 from m3.schema import KnowledgeGraph
 
 from .cases import CASES
@@ -209,6 +210,7 @@ def collect_lnn(project_root: Path) -> dict[str, Any]:
 
 
 def build_data(project_root: Path, *, with_lnn: bool = True) -> dict[str, Any]:
+    published_version(project_root)
     kg = load_kg(project_root)
     print(f"Collecting traces over {len(CASES)} cases (offline)...")
     traces = collect_traces(CASES)

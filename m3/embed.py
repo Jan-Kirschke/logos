@@ -28,6 +28,8 @@ class NodeText:
 def _render_concept(kg: KnowledgeGraph, cid: str) -> str:
     c = kg.concepts[cid]
     parts = [c.label]
+    if c.aliases:
+        parts.append("also known as " + ", ".join(c.aliases))
     if c.subClassOf:
         parents = [kg.concepts[p].label for p in c.subClassOf if p in kg.concepts]
         if parents:

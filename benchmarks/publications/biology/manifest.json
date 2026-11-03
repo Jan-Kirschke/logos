@@ -1,0 +1,25 @@
+{
+  "dataset_id": "biology-publication-fixtures",
+  "version": "0.1.0",
+  "decisions_file": "expected-decisions.json",
+  "documents": [
+    {
+      "file": "emu-abstract.txt",
+      "canonical_work_id": "doi:10.0000/emu-pilot",
+      "source_url": "fixture://biology-pilot/emu-abstract.txt",
+      "retrieved_at": "2026-10-17T00:00:00Z",
+      "text_type": "abstract",
+      "document_id": "document_f535f4693a78af60d7573bc0",
+      "content_sha256": "936bc7a46b85ff9d0ed387f3a6414b7191086a5e7218ce8963eab378ee8aef1c"
+    },
+    {
+      "file": "honeybee-abstract.txt",
+      "canonical_work_id": "doi:10.0000/honeybee-pilot",
+      "source_url": "fixture://biology-pilot/honeybee-abstract.txt",
+      "retrieved_at": "2026-10-17T00:00:00Z",
+      "text_type": "abstract",
+      "document_id": "document_4e12186b5daac37ed11747ab",
+      "content_sha256": "8bbe873d970671044e155586bcd28b27de37e1b53b3e48a6ff8a130b98b9c21f"
+    }
+  ]
+}

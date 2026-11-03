@@ -1,0 +1,59 @@
+[
+  {
+    "case_id": "emu-flightless-valid",
+    "document_id": "document_f535f4693a78af60d7573bc0",
+    "subject": "emu_bird",
+    "predicate": "flight_ability",
+    "value": false,
+    "excerpt": "The common emu (Dromaius novaehollandiae) is a flightless bird.",
+    "expected_action": "needs_review",
+    "source_metadata": {
+      "canonical_work_id": "doi:10.0000/emu-pilot",
+      "version_id": "publisher-v1",
+      "authors": ["Pilot Author"],
+      "published_date": "2025-01-01",
+      "peer_reviewed": true
+    },
+    "independence_group": "emu-study-1",
+    "valid": true,
+    "note": "Ein einzelner geprüfter Beleg erfüllt noch nicht das Zwei-Quellen-Gate."
+  },
+  {
+    "case_id": "honeybee-flight-valid",
+    "document_id": "document_4e12186b5daac37ed11747ab",
+    "subject": "honeybee",
+    "predicate": "flight_ability",
+    "value": true,
+    "excerpt": "Apis mellifera workers use powered flight to travel between flowers and the hive.",
+    "expected_action": "needs_review",
+    "source_metadata": {
+      "canonical_work_id": "doi:10.0000/honeybee-pilot",
+      "version_id": "publisher-v1",
+      "authors": ["Pilot Author Two"],
+      "published_date": "2025-02-01",
+      "peer_reviewed": true
+    },
+    "independence_group": "honeybee-study-1",
+    "valid": true,
+    "note": "Die Passage ist passend, aber der Pilot verwendet absichtlich nur eine Quelle."
+  },
+  {
+    "case_id": "emu-invented-control",
+    "document_id": "document_f535f4693a78af60d7573bc0",
+    "subject": "emu_bird",
+    "predicate": "flight_ability",
+    "value": true,
+    "excerpt": "Emus sustain powered flight in all conditions.",
+    "expected_action": "needs_review",
+    "source_metadata": {
+      "canonical_work_id": "doi:10.0000/emu-pilot",
+      "version_id": "publisher-v1",
+      "authors": ["Pilot Author"],
+      "published_date": "2025-01-01",
+      "peer_reviewed": true
+    },
+    "independence_group": "emu-study-1",
+    "valid": false,
+    "note": "Absichtlich erfundene Passage; darf nie als Beleg promotet werden."
+  }
+]

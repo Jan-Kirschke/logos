@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
 import yaml
 
 from m3.loader import load_kg
@@ -21,6 +22,9 @@ from m3.schema import (
 )
 from orchestrator.knowledge_growth import (
     CandidateRepository,
+    DecisionBatch,
+    DecisionBatchService,
+    EntityProposal,
     Evidence,
     GrowthConfig,
     GrowthService,
@@ -28,7 +32,9 @@ from orchestrator.knowledge_growth import (
     KnowledgeCandidate,
     KnowledgeClaim,
     OpenAIClaimExtractor,
+    OntologyProposal,
     PromotionPolicy,
+    ReviewDecision,
     ScholarPaper,
     SerperScholarSearch,
     VerifiedPublicationMetadata,
@@ -1500,3 +1506,137 @@ def test_dry_run_respects_the_planned_promotion_budget():
     )
 
     assert report.planned_promotions == 1
+
+
+def test_decision_batch_validates_new_entity_and_dependent_fact(tmp_path):
+    candidate = KnowledgeCandidate(
+        claim=KnowledgeClaim(
+            assertion=Assertion(
+                subject="new_bee",
+                predicate="flight_ability",
+                object=BooleanValue(value=True),
+            ),
+            domain="biology",
+        )
+    )
+    repository = CandidateRepository(tmp_path / "candidates")
+    repository.save(candidate)
+    batch = DecisionBatch.from_candidates(
+        [candidate],
+        entity_proposals=[
+            EntityProposal(id="new_bee", label="New bee", concept_ids=["animal"])
+        ],
+        reason="Review the new entity and its directly dependent fact.",
+    )
+    service = DecisionBatchService(
+        repository=repository,
+        active_knowledge=active_knowledge,
+    )
+
+    staged = service.stage(batch)
+
+    assert staged.id == batch.id
+    assert repository.get_decision_batch(batch.id) == batch
+
+
+def test_decision_batch_rejects_missing_dependencies(tmp_path):
+    candidate = KnowledgeCandidate(
+        claim=KnowledgeClaim(
+            subject="new_bee",
+            predicate="flight_ability",
+            value=True,
+            domain="biology",
+        ),
+        depends_on=["missing-candidate"],
+    )
+    repository = CandidateRepository(tmp_path / "candidates")
+    repository.save(candidate)
+    batch = DecisionBatch.from_candidates(
+        [candidate],
+        entity_proposals=[
+            EntityProposal(id="new_bee", label="New bee", concept_ids=["animal"])
+        ],
+        reason="This batch intentionally has a broken dependency.",
+    )
+
+    with pytest.raises(ValueError, match="unknown dependency"):
+        DecisionBatchService(
+            repository=repository,
+            active_knowledge=active_knowledge,
+        ).stage(batch)
+
+
+def test_review_requires_explicit_approval_and_keeps_conflict_audited(tmp_path):
+    candidate = boolean_candidate()
+    repository = CandidateRepository(tmp_path / "candidates")
+    repository.save(candidate)
+    batch = DecisionBatch.from_candidates(
+        [candidate], reason="Record the conflict for human review."
+    )
+    service = DecisionBatchService(
+        repository=repository,
+        active_knowledge=active_knowledge,
+    )
+
+    with pytest.raises(ValueError):
+        ReviewDecision(
+            batch_id=batch.id,
+            decision="conflict",
+            reviewer="reviewer",
+            reason="The two sides need an explicit conflict decision.",
+            candidate_ids=[candidate.id],
+        )
+
+    review = ReviewDecision(
+        batch_id=batch.id,
+        decision="conflict",
+        approved=True,
+        reviewer="reviewer",
+        reason="Both evidence sides remain visible and unresolved.",
+        candidate_ids=[candidate.id],
+    )
+    service.record_review(batch, review)
+
+    assert repository.get_review_decision(review.id) == review
+    assert repository.get(candidate.id).status == "conflict"
+
+
+def test_ontology_review_is_explicit_and_source_withdrawal_does_not_invent_negation(tmp_path):
+    repository = CandidateRepository(tmp_path / "candidates")
+    ontology_batch = DecisionBatch(
+        ontology_proposals=[
+            OntologyProposal(
+                id="new_relation",
+                kind="property",
+                domain="biology",
+                payload={"label": "New relation", "object_type": "boolean"},
+            )
+        ],
+        reason="A new relation needs separate ontology approval.",
+    )
+    service = DecisionBatchService(
+        repository=repository,
+        active_knowledge=active_knowledge,
+    )
+    service.stage(ontology_batch)
+    review = ReviewDecision(
+        batch_id=ontology_batch.id,
+        decision="ontology_change",
+        approved=True,
+        reviewer="ontology-reviewer",
+        reason="The relation is explicitly approved for a later publication batch.",
+        ontology_ids=["new_relation"],
+    )
+    service.record_review(ontology_batch, review)
+
+    candidate = boolean_candidate()
+    withdrawn = {item.id for item in candidate.evidence}
+    decision = service.recheck_after_source_withdrawal(
+        candidate,
+        withdrawn,
+        evaluated_at=datetime(2025, 1, 1, tzinfo=UTC),
+    )
+
+    assert repository.get_review_decision(review.id) == review
+    assert decision.action == "keep"
+    assert "negative" not in decision.reason.lower()

@@ -7,12 +7,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import torch
+
+from m3.runtime import published_version
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
 from .dataset import ConsistencyDataset, DatasetConfig
 from .model import LiquidConsistencyClassifier, ModelConfig
 from .samples import Sample, SampleKind, generate_samples
+
+
+class TrainingUnavailable(RuntimeError):
+    """The current KG has no safe two-class training set."""
 
 
 @dataclass(frozen=True)
@@ -33,6 +39,7 @@ class TrainOutcome:
     # Per-epoch average loss, for plotting the training curve. Empty unless
     # populated by train(); additive so existing callers are unaffected.
     loss_history: list[float] = field(default_factory=list)
+    kg_version: str | None = None
 
 
 def _accuracy_by_kind(
@@ -83,6 +90,11 @@ def train(
     torch.manual_seed(seed)
 
     samples = generate_samples(project_root, rng_seed=seed)
+    labels = {sample.label for sample in samples}
+    if len(samples) == 0 or labels != {0, 1}:
+        raise TrainingUnavailable(
+            "LNN unavailable: safe training requires both confirmed and explicit refuted labels"
+        )
     dataset = ConsistencyDataset(project_root, samples, dataset_config)
     loader = DataLoader(dataset, batch_size=train_config.batch_size, shuffle=True)
 
@@ -127,6 +139,7 @@ def train(
         accuracy_by_kind=by_kind,
         accuracy_by_label=by_label,
         loss_history=loss_history,
+        kg_version=published_version(project_root),
     )
     return model, dataset, samples, outcome
 
