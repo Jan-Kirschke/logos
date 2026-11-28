@@ -1734,6 +1734,7 @@ class GrowthConfig(BaseModel):
     max_queries: int = Field(default=10, ge=1)
     max_papers: int = Field(default=20, ge=1)
     max_promotions: int = Field(default=5, ge=0)
+    max_claims: int = Field(default=100, ge=0)
     max_llm_calls: int = Field(default=20, ge=0)
     max_document_bytes: int = Field(default=2_000_000, ge=1)
     max_context_nodes: int = Field(default=32, ge=0)
@@ -1750,8 +1751,12 @@ class GrowthReport(BaseModel):
 
     evaluated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     queries: int = 0
+    found_papers: int = 0
     papers: int = 0
     documents: int = 0
+    skipped_documents: int = 0
+    fetch_errors: int = 0
+    extraction_errors: int = 0
     llm_calls: int = 0
     context_nodes: int = 0
     candidates: int = 0
@@ -1759,6 +1764,7 @@ class GrowthReport(BaseModel):
     planned_promotions: int = 0
     source_version: str | None = None
     published_version: str | None = None
+    model_version: str | None = None
     skipped_topics: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
 
@@ -1823,7 +1829,10 @@ class GrowthService:
             return self.extractor.extract(topic, papers)
 
     def run(self, topics: list[GrowthTopic], config: GrowthConfig) -> GrowthReport:
-        report = GrowthReport()
+        model_version = getattr(self.extractor, "model", None)
+        report = GrowthReport(
+            model_version=model_version if isinstance(model_version, str) else None
+        )
         if self.version_provider is not None:
             report.source_version = self.version_provider()
         for topic in topics:
@@ -1835,17 +1844,22 @@ class GrowthService:
 
             paper_budget = config.max_papers - report.papers
             papers = self.search.search(topic.query, paper_budget)[:paper_budget]
+            report.found_papers += len(papers)
             if self.document_loader is not None:
                 enriched: list[ScholarPaper] = []
                 for paper in papers:
                     try:
                         document = self.document_loader(paper)
                     except Exception as exc:
+                        report.skipped_documents += 1
+                        report.fetch_errors += 1
                         report.errors.append(
                             f"{topic.query}: document fetch failed for {paper.work_id}: {exc}"
                         )
                         continue
                     if document is not None and len(document.text.encode("utf-8")) > config.max_document_bytes:
+                        report.skipped_documents += 1
+                        report.fetch_errors += 1
                         report.errors.append(
                             f"{topic.query}: document {document.document_id} exceeds max_document_bytes"
                         )
@@ -1877,12 +1891,16 @@ class GrowthService:
             try:
                 extracted_candidates = self._extract(topic, papers, kg_context)
             except Exception as exc:
+                report.extraction_errors += 1
                 report.errors.append(
                     f"{topic.query}: extraction failed: {type(exc).__name__}: {exc}"
                 )
                 continue
 
             for candidate in extracted_candidates:
+                if report.candidates >= config.max_claims:
+                    report.errors.append("claim budget exhausted")
+                    break
                 report.candidates += 1
                 candidate = (
                     self.repository.merge(candidate)
@@ -1987,6 +2005,7 @@ def _argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-queries", type=int, default=None)
     parser.add_argument("--max-papers", type=int, default=None)
     parser.add_argument("--max-promotions", type=int, default=None)
+    parser.add_argument("--max-claims", type=int, default=None)
     parser.add_argument("--max-llm-calls", type=int, default=None)
     parser.add_argument("--max-document-bytes", type=int, default=None)
     parser.add_argument("--max-context-nodes", type=int, default=None)
@@ -2007,6 +2026,7 @@ def main(argv: list[str] | None = None) -> int:
         "max_queries": args.max_queries,
         "max_papers": args.max_papers,
         "max_promotions": args.max_promotions,
+        "max_claims": args.max_claims,
         "max_llm_calls": args.max_llm_calls,
         "max_document_bytes": args.max_document_bytes,
         "max_context_nodes": args.max_context_nodes,

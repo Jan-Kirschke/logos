@@ -904,6 +904,20 @@ Der Wikidata-Seed ist begrenzt und eingefroren; die Vorschau ist mutationsfrei. 
 
 `uv run python -m orchestrator.pilot` führt den Offline-Biologie-Pilot über Seed, zwei Wachstumsläufe, Konfliktkontrollen und historische Revisionen aus. Der Pilot belegt nur die eingefrorenen Fixtures. Live-Publikationsabruf ist ausschließlich über den ausdrücklich aktivierten Dry-run vorgesehen. LNN-Training bleibt optional; unbekannte oder widersprüchliche Labels werden nicht als binäre Negative trainiert.
 
+### 4.5 Live-Publication-Gate
+
+Der Live-Dry-run ist ausschließlich opt-in und bleibt mutationsfrei. Er lädt nach Scholar-Discovery nur explizit erlaubte öffentliche HTTPS-Quellen; zusätzliche Hosts werden über `LOGOS_PUBLICATION_HOSTS` kommasepariert konfiguriert. `LOGOS_OPENAI_MODEL` wählt das zugängliche Extraktionsmodell.
+
+```bash
+uv run python -m orchestrator.live_dry_run \
+  --project-root . \
+  --topic "honey bee powered flight" \
+  --domain biology \
+  --enable
+```
+
+`not_run` und `pending_access` sind erwartete Zustände ohne Live-Zugang. `blocked` bedeutet, dass mindestens ein Abruf-, Modell- oder Belegfehler vorlag; es wurden keine Kandidaten, Quellen, Indizes oder Promotions geschrieben. Nur exakte Passagen aus der gespeicherten Dokumentversion werden als Beleg akzeptiert. HTTP-403/418, nicht verfügbare Modelle und erfundene/paraphrasierte Zitate bleiben sichtbare Gate-Fehler.
+
 ---
 
 ## 5. Glossar

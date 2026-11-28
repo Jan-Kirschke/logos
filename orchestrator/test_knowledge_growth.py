@@ -1640,3 +1640,51 @@ def test_ontology_review_is_explicit_and_source_withdrawal_does_not_invent_negat
     assert repository.get_review_decision(review.id) == review
     assert decision.action == "keep"
     assert "negative" not in decision.reason.lower()
+
+
+def test_growth_report_tracks_model_version_and_claim_budget():
+    candidates = [boolean_candidate(evidence_prefix=f"budget-{index}") for index in (1, 2)]
+
+    class Search:
+        def search(self, query: str, limit: int) -> list[ScholarPaper]:
+            return []
+
+    class Extractor:
+        model = "gpt-test"
+
+        def extract(self, topic, papers, *, kg_context=None):
+            return candidates
+
+    class Repository:
+        def merge(self, item):
+            return item
+
+        def related_candidates(self, item):
+            return []
+
+        def save(self, item):
+            raise AssertionError("dry-run must not save")
+
+    report = GrowthService(
+        search=Search(),
+        extractor=Extractor(),
+        repository=Repository(),
+        promoter=object(),
+        policy=PromotionPolicy(),
+        active_knowledge=active_knowledge,
+        version_provider=lambda: "kg-test-v1",
+    ).run(
+        [GrowthTopic(query="bee flight", domain="biology")],
+        GrowthConfig(
+            mode="bounded",
+            allowed_domains={"biology"},
+            dry_run=True,
+            max_claims=1,
+        ),
+    )
+
+    assert report.model_version == "gpt-test"
+    assert report.source_version == "kg-test-v1"
+    assert report.published_version == "kg-test-v1"
+    assert report.candidates == 1
+    assert "claim budget exhausted" in report.errors

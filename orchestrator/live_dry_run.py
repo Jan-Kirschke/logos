@@ -65,7 +65,12 @@ def run_live_dry_run(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Opt-in Live-Dry-run für Publikationsabruf und KG-Kontext; keine Übernahme."
+        description="Opt-in Live-Dry-run für Publikationsabruf und KG-Kontext; keine Übernahme.",
+        epilog=(
+            "Konfiguration über LOGOS_OPENAI_MODEL und optional "
+            "LOGOS_PUBLICATION_HOSTS. Fehlerstatus blocked bedeutet: "
+            "keine Mutation oder Promotion."
+        ),
     )
     parser.add_argument("--project-root", type=Path, default=Path.cwd())
     parser.add_argument("--topic", required=True)

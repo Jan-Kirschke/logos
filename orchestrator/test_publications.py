@@ -8,9 +8,12 @@ import pytest
 from orchestrator import publications
 from orchestrator.knowledge_growth import (
     CandidateRepository,
+    Evidence,
     GrowthConfig,
     GrowthService,
     GrowthTopic,
+    KnowledgeCandidate,
+    KnowledgeClaim,
     KnowledgeGraph,
     OpenAIClaimExtractor,
     PromotionPolicy,
@@ -116,10 +119,23 @@ def test_exact_passage_and_isolated_support_check_never_use_other_context():
     assert result.classification == "supports"
     with pytest.raises(ValueError, match="not present"):
         validate_passage(document, "not in the document")
+    with pytest.raises(ValueError, match="not present"):
+        validate_passage(load_fixture_documents(FIXTURES)[0], excerpt)
 
 
 def test_springer_is_an_explicitly_supported_publication_host():
     assert "link.springer.com" in PublicationFetchConfig().allowed_hosts
+
+
+def test_runtime_allowlist_extension_accepts_only_explicit_public_host(monkeypatch):
+    monkeypatch.setattr(publications, "_host_is_public", lambda host: True)
+    result = fetch_publication(
+        "https://extra.example.org/article",
+        canonical_work_id="extra:article",
+        config=PublicationFetchConfig(allowed_hosts={"extra.example.org"}),
+        session=_Session(_Response(b"plain text")),
+    )
+    assert result.document is not None
 
 
 def test_document_fetch_errors_become_report_errors_instead_of_tracebacks(tmp_path):
@@ -159,7 +175,73 @@ def test_document_fetch_errors_become_report_errors_instead_of_tracebacks(tmp_pa
         "honey bee powered flight: document fetch failed for springer:pilot: "
         "publication host is not allowlisted: link.springer.com"
     ]
+    assert report.found_papers == 1
+    assert report.papers == 0
+    assert report.skipped_documents == 1
+    assert report.fetch_errors == 1
+    assert report.extraction_errors == 0
     assert report.candidates == 0
+
+
+def test_growth_dry_run_maps_exact_document_evidence_without_promotion(tmp_path):
+    document = load_fixture_documents(FIXTURES)[1]
+    candidate = KnowledgeCandidate(
+        claim=KnowledgeClaim(
+            subject="honeybee",
+            predicate="flight_ability",
+            value=True,
+            domain="biology",
+        ),
+        evidence=[
+            Evidence(
+                work_id="doi:10.0000/honeybee-pilot",
+                title="Honeybee pilot",
+                url=document.source_url,
+                excerpt="Apis mellifera workers use powered flight",
+                document_id=document.document_id,
+                passage_start=document.text.find("Apis mellifera workers use powered flight"),
+                passage_end=document.text.find("Apis mellifera workers use powered flight") + len("Apis mellifera workers use powered flight"),
+            )
+        ],
+    )
+
+    class Search:
+        def search(self, query, limit):
+            return [ScholarPaper(work_id="doi:10.0000/honeybee-pilot", title="Honeybee", url=document.source_url, snippet="snippet")]
+
+    class Extractor:
+        def extract(self, topic, papers, *, kg_context=None):
+            return [candidate]
+
+    class Repository:
+        def merge(self, item):
+            return item
+
+        def related_candidates(self, item):
+            return []
+
+        def save(self, item):
+            raise AssertionError("dry-run must not persist candidates")
+
+    report = GrowthService(
+        search=Search(),
+        extractor=Extractor(),
+        repository=Repository(),
+        promoter=object(),
+        policy=PromotionPolicy(),
+        active_knowledge=lambda: KnowledgeGraph(),
+        document_loader=lambda paper: document,
+        context_provider=lambda topic: [{"id": "honeybee", "accepted": True}],
+    ).run(
+        [GrowthTopic(query="honey bee powered flight", domain="biology")],
+        GrowthConfig(mode="bounded", allowed_domains={"biology"}, dry_run=True),
+    )
+
+    assert report.documents == 1
+    assert report.context_nodes == 1
+    assert report.candidates == 1
+    assert report.promotions == 0
+    assert report.planned_promotions == 0
 
 
 def test_extraction_errors_become_report_errors_instead_of_tracebacks(tmp_path):
@@ -192,7 +274,49 @@ def test_extraction_errors_become_report_errors_instead_of_tracebacks(tmp_path):
     )
 
     assert report.candidates == 0
+    assert report.found_papers == 1
+    assert report.extraction_errors == 1
+    assert report.fetch_errors == 0
     assert "extraction failed" in report.errors[0]
+
+
+def test_publication_fetch_normalizes_html_and_rejects_unsupported_encoding(monkeypatch):
+    monkeypatch.setattr(publications, "_host_is_public", lambda host: True)
+    html = _Session(
+        _Response(
+            b"<html><script>ignore()</script><body>  visible\n text </body></html>",
+            headers={"Content-Type": "text/html; charset=utf-8"},
+        )
+    )
+    result = fetch_publication(
+        "https://link.springer.com/article/1",
+        canonical_work_id="springer:1",
+        session=html,
+    )
+    assert result.document is not None
+    assert result.document.text == "visible text"
+    assert result.document.content_sha256
+
+    xml = fetch_publication(
+        "https://link.springer.com/article/1",
+        canonical_work_id="springer:1",
+        session=_Session(
+            _Response(b"<article><p>xml visible</p></article>", headers={"Content-Type": "application/xml"})
+        ),
+    )
+    assert xml.document is not None
+    assert xml.document.text == "xml visible"
+
+    binary = _Session(
+        _Response(b"\xff\xfe", headers={"Content-Type": "text/html"})
+    )
+    unsupported = fetch_publication(
+        "https://link.springer.com/article/1",
+        canonical_work_id="springer:1",
+        session=binary,
+    )
+    assert unsupported.document is None
+    assert "UTF-8" in (unsupported.reason or "")
 
 
 def test_publication_fetch_is_allowlisted_and_size_bounded(monkeypatch):
@@ -218,6 +342,48 @@ def test_publication_fetch_is_allowlisted_and_size_bounded(monkeypatch):
     )
     assert too_large.document is None
     assert "size" in (too_large.reason or "")
+
+    denied = fetch_publication(
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC1.xml",
+        canonical_work_id="pmc:PMC1",
+        session=_Session(_Response(b"denied", status_code=403)),
+    )
+    assert denied.document is None
+    assert "HTTP 403" in (denied.reason or "")
+
+
+def test_gpt5_extraction_uses_compatible_structured_request_form():
+    captured = {}
+
+    class Completions:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+            return type(
+                "Response",
+                (),
+                {
+                    "choices": [
+                        type(
+                            "Choice",
+                            (),
+                            {"message": type("Message", (), {"content": '{"claims": []}'})()},
+                        )()
+                    ]
+                },
+            )()
+
+    client = type(
+        "Client", (), {"chat": type("Chat", (), {"completions": Completions()})()}
+    )()
+    OpenAIClaimExtractor(client=client, model="gpt-5.6-luna").extract(
+        GrowthTopic(query="bee", domain="biology"),
+        [ScholarPaper(work_id="work", title="Work", url="https://example.org", snippet="text")],
+    )
+
+    assert captured["max_completion_tokens"] == 2000
+    assert "max_tokens" not in captured
+    assert "temperature" not in captured
+    assert captured["response_format"]["type"] == "json_schema"
 
 
 def test_extractor_rejects_string_booleans_and_invalid_document_indexes():
