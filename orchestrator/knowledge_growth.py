@@ -1402,20 +1402,74 @@ class OpenAIClaimExtractor:
             payload["text"] = paper.document.text if paper.document is not None else paper.snippet
             payload["document_id"] = paper.document.document_id if paper.document is not None else None
             paper_payload.append(payload)
+        completion_options = (
+            {"max_completion_tokens": 2000}
+            if self.model.startswith("gpt-5")
+            else {"max_tokens": 2000, "temperature": 0.0}
+        )
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "logos_claim_extraction",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "claims": {
+                            "type": "array",
+                            "maxItems": 5,
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "properties": {
+                                    "subject": {"type": "string"},
+                                    "predicate": {"type": "string"},
+                                    "value": {"type": "boolean"},
+                                    "kind": {
+                                        "type": "string",
+                                        "enum": ["fact", "concept", "property", "rule"],
+                                    },
+                                    "evidence": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "object",
+                                            "additionalProperties": False,
+                                            "properties": {
+                                                "paper_index": {"type": "integer"},
+                                                "excerpt": {"type": "string"},
+                                                "stance": {
+                                                    "type": "string",
+                                                    "enum": ["support", "contradict"],
+                                                },
+                                            },
+                                            "required": ["paper_index", "excerpt", "stance"],
+                                        },
+                                    },
+                                },
+                                "required": ["subject", "predicate", "value", "kind", "evidence"],
+                            },
+                        }
+                    },
+                    "required": ["claims"],
+                },
+            },
+        }
         response = self.client.chat.completions.create(
             model=self.model,
-            temperature=0.0,
-            max_tokens=2000,
+            **completion_options,
+            response_format=response_format,
             messages=[
                 {
                     "role": "system",
                     "content": (
-                        "Extract only claims explicitly supported or contradicted by the supplied "
-                        "publication text. Return JSON with a claims list. Each claim has subject, "
-                        "predicate, boolean value, kind (fact/concept/property/rule), and evidence. "
-                        "Each evidence item has only paper_index, an exact excerpt, and optional stance "
-                        "(support/contradict). Do not extract or invent publication metadata, and do not "
-                        "decide whether a claim should be accepted. Use lowercase underscore identifiers."
+                        "Extract at most five claims explicitly supported or contradicted by the supplied "
+                        "publication text. The response schema is mandatory: every claim MUST contain "
+                        "subject, predicate, boolean value, kind and evidence; every evidence item MUST "
+                        "contain paper_index, excerpt and stance. Use the exact key names value and excerpt; "
+                        "never use exact_excerpt, polarity or inferred truth fields. If no safe boolean claim "
+                        "exists, return an empty claims array. Do not extract or invent publication metadata, "
+                        "and do not decide whether a claim should be accepted. Use lowercase underscore identifiers."
                     ),
                 },
                 {
@@ -1446,20 +1500,28 @@ class OpenAIClaimExtractor:
             if self.grounder is not None:
                 from m1.grounder import GrounderConfig
 
-                subject_term = self.grounder.ground(
-                    subject,
-                    GrounderConfig(node_type_filter="entity"),
-                    context=kg_context or [],
-                )
-                predicate_term = self.grounder.ground(
-                    predicate,
-                    GrounderConfig(node_type_filter="property"),
-                    context=kg_context or [],
-                )
-                if subject_term.symbol_id is None or predicate_term.symbol_id is None:
-                    raise ValueError("LLM identity could not be resolved by the existing grounder")
-                subject = subject_term.symbol_id
-                predicate = predicate_term.symbol_id
+                def resolve(surface: str, node_type: str) -> str | None:
+                    variants = [surface, surface.replace("_", " "), surface.replace("_", "")]
+                    for variant in dict.fromkeys(variants):
+                        term = self.grounder.ground(
+                            variant,
+                            GrounderConfig(node_type_filter=node_type),
+                            context=kg_context or [],
+                        )
+                        if term.symbol_id is not None:
+                            return term.symbol_id
+                    return None
+
+                resolved_subject = resolve(subject, "entity")
+                resolved_predicate = resolve(predicate, "property")
+                subject = resolved_subject or re.sub(
+                    r"[^a-z0-9]+", "_", subject.casefold()
+                ).strip("_")
+                predicate = resolved_predicate or re.sub(
+                    r"[^a-z0-9]+", "_", predicate.casefold()
+                ).strip("_")
+                if not subject or not predicate:
+                    raise ValueError("LLM identity could not be represented as a candidate")
             claim = KnowledgeClaim(
                 subject=subject,
                 predicate=predicate,

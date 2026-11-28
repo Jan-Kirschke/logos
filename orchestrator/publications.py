@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+from html.parser import HTMLParser
 import socket
 from datetime import UTC, datetime
 from pathlib import Path
@@ -79,6 +80,7 @@ class PublicationFetchConfig(BaseModel):
             "www.apidologie.org",
             "journals.physiology.org",
             "ieeexplore.ieee.org",
+            "www.pnas.org",
         }
     )
     timeout_seconds: float = Field(default=15.0, gt=0.0)
@@ -122,7 +124,14 @@ def build_kg_context(
     nodes: list[dict[str, object]] = []
     for entity_id, entity in sorted(kg.entities.items()):
         surfaces = {normalize_alias(entity_id), *(normalize_alias(label) for label in entity.labels)}
-        if wanted and not surfaces & wanted:
+        compact_surfaces = {surface.replace(" ", "") for surface in surfaces}
+        matches = any(
+            term in surfaces
+            or term in compact_surfaces
+            or any(term in surface or surface in term for surface in compact_surfaces)
+            for term in wanted
+        )
+        if wanted and not matches:
             continue
         nodes.append(
             {
@@ -315,6 +324,36 @@ def load_local_document(
     )
 
 
+class _VisibleTextParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+        self._hidden = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        if tag.casefold() in {"script", "style", "noscript"}:
+            self._hidden += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.casefold() in {"script", "style", "noscript"} and self._hidden:
+            self._hidden -= 1
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden:
+            self.parts.append(data)
+
+
+def _decode_publication_text(body: bytes, content_type: str) -> str:
+    text = body.decode("utf-8", errors="strict")
+    lowered = content_type.casefold()
+    if "html" not in lowered and "xml" not in lowered:
+        return text
+    parser = _VisibleTextParser()
+    parser.feed(text)
+    visible = " ".join(" ".join(parser.parts).split())
+    return visible or text
+
+
 def fetch_publication(
     url: str,
     *,
@@ -357,7 +396,10 @@ def fetch_publication(
                 return DocumentFetchResult(reason="publication exceeds configured size limit")
             chunks.append(chunk)
         try:
-            text = b"".join(chunks).decode("utf-8", errors="strict")
+            text = _decode_publication_text(
+                b"".join(chunks),
+                response.headers.get("Content-Type", ""),
+            )
         except UnicodeDecodeError:
             return DocumentFetchResult(reason="publication content is not supported UTF-8 text")
         return DocumentFetchResult(
