@@ -50,10 +50,15 @@ def run_live_dry_run(
             max_promotions=0,
         ),
     )
+    has_errors = bool(report.errors)
     return LiveDryRunResult(
-        status="complete",
+        status="blocked" if has_errors else "complete",
         enabled=True,
-        reason="Live search, document retrieval, extraction, and KG context ran in dry-run mode.",
+        reason=(
+            "Live dry-run completed with errors; no mutation or promotion occurred."
+            if has_errors
+            else "Live search, document retrieval, extraction, and KG context ran in dry-run mode."
+        ),
         report=report.model_dump(mode="json"),
     )
 

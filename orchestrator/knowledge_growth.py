@@ -1776,7 +1776,13 @@ class GrowthService:
             if self.document_loader is not None:
                 enriched: list[ScholarPaper] = []
                 for paper in papers:
-                    document = self.document_loader(paper)
+                    try:
+                        document = self.document_loader(paper)
+                    except Exception as exc:
+                        report.errors.append(
+                            f"{topic.query}: document fetch failed for {paper.work_id}: {exc}"
+                        )
+                        continue
                     if document is not None and len(document.text.encode("utf-8")) > config.max_document_bytes:
                         report.errors.append(
                             f"{topic.query}: document {document.document_id} exceeds max_document_bytes"
@@ -1788,6 +1794,8 @@ class GrowthService:
                 papers = enriched
             report.queries += 1
             report.papers += len(papers)
+            if not papers and self.document_loader is not None:
+                continue
             kg_context = self.context_provider(topic) if self.context_provider is not None else []
             kg_context = kg_context[: config.max_context_nodes]
             context_chars = 0
@@ -1804,8 +1812,15 @@ class GrowthService:
                 report.errors.append("LLM call budget exhausted")
                 break
             report.llm_calls += 1
+            try:
+                extracted_candidates = self._extract(topic, papers, kg_context)
+            except Exception as exc:
+                report.errors.append(
+                    f"{topic.query}: extraction failed: {type(exc).__name__}: {exc}"
+                )
+                continue
 
-            for candidate in self._extract(topic, papers, kg_context):
+            for candidate in extracted_candidates:
                 report.candidates += 1
                 candidate = (
                     self.repository.merge(candidate)
@@ -1845,16 +1860,30 @@ def create_growth_service(project_root: Path) -> GrowthService:
     """Create the one controlled growth path used by explicit legacy entrypoints."""
     from m1.grounder import Grounder
     from m3.runtime import published_version
-    from .publications import build_kg_context, fetch_publication
+    from .publications import PublicationFetchConfig, build_kg_context, fetch_publication
 
     root = project_root.resolve()
     document_loader = None
     if os.getenv("LOGOS_ENABLE_DOCUMENT_FETCH") == "1":
+        publication_config = PublicationFetchConfig()
+        extra_hosts = {
+            host.strip().casefold()
+            for host in os.getenv("LOGOS_PUBLICATION_HOSTS", "").split(",")
+            if host.strip()
+        }
+        if extra_hosts:
+            publication_config = publication_config.model_copy(
+                update={"allowed_hosts": publication_config.allowed_hosts | extra_hosts}
+            )
+
         def load_document(paper: ScholarPaper) -> PublicationDocument | None:
             result = fetch_publication(
                 paper.url,
                 canonical_work_id=paper.work_id,
+                config=publication_config,
             )
+            if result.document is None:
+                raise ValueError(result.reason or "publication document unavailable")
             return result.document
 
         document_loader = load_document
@@ -1863,6 +1892,7 @@ def create_growth_service(project_root: Path) -> GrowthService:
         search=SerperScholarSearch(api_key=os.environ["SERPER_API_KEY"]),
         extractor=OpenAIClaimExtractor(
             api_key=os.environ["OPENAI_API_KEY"],
+            model=os.getenv("LOGOS_OPENAI_MODEL", "gpt-4o-mini"),
             grounder=Grounder(root),
         ),
         repository=CandidateRepository(root / "candidates"),
@@ -1935,7 +1965,10 @@ def main(argv: list[str] | None = None) -> int:
 
     service = GrowthService(
         search=SerperScholarSearch(api_key=serper_key),
-        extractor=OpenAIClaimExtractor(api_key=openai_key),
+        extractor=OpenAIClaimExtractor(
+            api_key=openai_key,
+            model=os.getenv("LOGOS_OPENAI_MODEL", "gpt-4o-mini"),
+        ),
         repository=CandidateRepository(project_root / "candidates"),
         promoter=YamlFactPromoter(project_root),
         policy=PromotionPolicy(

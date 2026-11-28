@@ -6,7 +6,16 @@ from pathlib import Path
 import pytest
 
 from orchestrator import publications
-from orchestrator.knowledge_growth import GrowthTopic, OpenAIClaimExtractor, ScholarPaper
+from orchestrator.knowledge_growth import (
+    CandidateRepository,
+    GrowthConfig,
+    GrowthService,
+    GrowthTopic,
+    KnowledgeGraph,
+    OpenAIClaimExtractor,
+    PromotionPolicy,
+    ScholarPaper,
+)
 from orchestrator.publications import (
     PublicationFetchConfig,
     build_kg_context,
@@ -107,6 +116,83 @@ def test_exact_passage_and_isolated_support_check_never_use_other_context():
     assert result.classification == "supports"
     with pytest.raises(ValueError, match="not present"):
         validate_passage(document, "not in the document")
+
+
+def test_springer_is_an_explicitly_supported_publication_host():
+    assert "link.springer.com" in PublicationFetchConfig().allowed_hosts
+
+
+def test_document_fetch_errors_become_report_errors_instead_of_tracebacks(tmp_path):
+    class Search:
+        def search(self, query, limit):
+            return [
+                ScholarPaper(
+                    work_id="springer:pilot",
+                    title="Pilot",
+                    url="https://link.springer.com/article/1",
+                    snippet="snippet",
+                )
+            ]
+
+    class Extractor:
+        def extract(self, *args, **kwargs):
+            raise AssertionError("failed document must not fall back to extraction")
+
+    service = GrowthService(
+        search=Search(),
+        extractor=Extractor(),
+        repository=CandidateRepository(tmp_path / "candidates"),
+        promoter=object(),
+        policy=PromotionPolicy(),
+        active_knowledge=lambda: KnowledgeGraph(),
+        document_loader=lambda paper: (_ for _ in ()).throw(
+            ValueError("publication host is not allowlisted: link.springer.com")
+        ),
+    )
+
+    report = service.run(
+        [GrowthTopic(query="honey bee powered flight", domain="biology")],
+        GrowthConfig(mode="bounded", allowed_domains={"biology"}),
+    )
+
+    assert report.errors == [
+        "honey bee powered flight: document fetch failed for springer:pilot: "
+        "publication host is not allowlisted: link.springer.com"
+    ]
+    assert report.candidates == 0
+
+
+def test_extraction_errors_become_report_errors_instead_of_tracebacks(tmp_path):
+    class Search:
+        def search(self, query, limit):
+            return [
+                ScholarPaper(
+                    work_id="live:pilot",
+                    title="Pilot",
+                    url="https://link.springer.com/article/1",
+                    snippet="snippet",
+                )
+            ]
+
+    class Extractor:
+        def extract(self, *args, **kwargs):
+            raise RuntimeError("model_not_found")
+
+    service = GrowthService(
+        search=Search(),
+        extractor=Extractor(),
+        repository=CandidateRepository(tmp_path / "candidates"),
+        promoter=object(),
+        policy=PromotionPolicy(),
+        active_knowledge=lambda: KnowledgeGraph(),
+    )
+    report = service.run(
+        [GrowthTopic(query="honey bee powered flight", domain="biology")],
+        GrowthConfig(mode="bounded", allowed_domains={"biology"}),
+    )
+
+    assert report.candidates == 0
+    assert "extraction failed" in report.errors[0]
 
 
 def test_publication_fetch_is_allowlisted_and_size_bounded(monkeypatch):

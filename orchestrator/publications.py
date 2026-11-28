@@ -69,7 +69,18 @@ class PublicationDocument(BaseModel):
 class PublicationFetchConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    allowed_hosts: set[str] = Field(default_factory=lambda: {"www.ncbi.nlm.nih.gov", "pmc.ncbi.nlm.nih.gov"})
+    allowed_hosts: set[str] = Field(
+        default_factory=lambda: {
+            "www.ncbi.nlm.nih.gov",
+            "pmc.ncbi.nlm.nih.gov",
+            "link.springer.com",
+            "idp.springer.com",
+            "journals.biologists.com",
+            "www.apidologie.org",
+            "journals.physiology.org",
+            "ieeexplore.ieee.org",
+        }
+    )
     timeout_seconds: float = Field(default=15.0, gt=0.0)
     max_bytes: int = Field(default=2_000_000, ge=1)
     max_redirects: int = Field(default=3, ge=0)
@@ -345,7 +356,10 @@ def fetch_publication(
             if total > config.max_bytes:
                 return DocumentFetchResult(reason="publication exceeds configured size limit")
             chunks.append(chunk)
-        text = b"".join(chunks).decode("utf-8", errors="strict")
+        try:
+            text = b"".join(chunks).decode("utf-8", errors="strict")
+        except UnicodeDecodeError:
+            return DocumentFetchResult(reason="publication content is not supported UTF-8 text")
         return DocumentFetchResult(
             document=PublicationDocument(
                 canonical_work_id=canonical_work_id,

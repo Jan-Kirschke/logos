@@ -274,10 +274,12 @@ Available tools include `search_kg`, `get_node`, `list_concepts`, `list_rules`, 
 | Variable | Used for |
 | --- | --- |
 | `OPENAI_API_KEY` | Structured claim extraction and controlled analysis |
+| `LOGOS_OPENAI_MODEL` | Optional OpenAI model override for extraction |
 | `SERPER_API_KEY` | Google Scholar discovery |
 | `GEMINI_API_KEY` | Optional LIR parser backend |
 | `GEMINI_MODEL` | Optional Gemini model override |
 | `LOGOS_ENABLE_DOCUMENT_FETCH=1` | Enable document retrieval after discovery |
+| `LOGOS_PUBLICATION_HOSTS` | Optional comma-separated additions to the public HTTPS allowlist |
 
 No API key is required for the offline tests, local KG queries, frozen seed validation or publication fixtures.
 
