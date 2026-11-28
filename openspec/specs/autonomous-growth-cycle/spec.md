@@ -1,0 +1,79 @@
+# autonomous-growth-cycle Specification
+
+## Purpose
+
+Diese Fähigkeit verbindet Recherche, graphgestützte Extraktion, geprüfte Übernahme und die folgende Recherche zu einem begrenzten wiederholbaren Wachstumszyklus. Sie schützt den veröffentlichten Wissensstand vor Teilupdates und macht den tatsächlichen Zuwachs messbar.
+
+## Requirements
+
+### Requirement: Recherche aus dem aktuellen Wissensstand
+
+Das System SHALL sowohl ausdrücklich vorgegebene Themen als auch begrenzte Rechercheaufträge aus dem aktuellen KG unterstützen. Graphbasierte Auswahl SHALL vorhandene Entitäten und freigegebene Relationen, offene Kandidaten, Konflikte und bisherige Rechercheversuche berücksichtigen. Neue akzeptierte Entitäten und Aussagen SHALL im folgenden Lauf neue relevante Recherche ermöglichen. Fehlende Kanten und niedrige LNN-Unsicherheit SHALL keine Aussagen über Widerlegung oder Vollständigkeit des gesamten Wissens begründen.
+
+#### Scenario: Zweiter Lauf verwendet den Wissenszuwachs
+- **WHEN** ein erster Lauf eine neue Entität und eine belegte Beziehung veröffentlicht hat
+- **THEN** kann der zweite Lauf diese Entität als Ausgangspunkt und die neue Beziehung als gekennzeichneten Extraktionskontext verwenden
+
+#### Scenario: Kein LNN installiert
+- **WHEN** ein Wachstumslauf ohne neuronales Modell startet
+- **THEN** kann er Rechercheaufträge anhand des KG und offener Kandidaten auswählen und vollständig durchführen
+
+### Requirement: Verbindliche Grenzen pro Lauf
+
+Jeder Lauf SHALL Domänenmodus sowie Grenzen für Suchanfragen, inspizierte Publikationen, LLM-Aufrufe, Dokument-/Kontextumfang und Promotions einhalten. Die bisherigen Standardbudgets von zehn Suchanfragen, zwanzig Publikationen und fünf Promotions SHALL erhalten bleiben. Wiederholungsversuche SHALL gegen die jeweiligen Budgets zählen. Ein Lauf SHALL beendet werden, wenn keine zulässige Arbeit oder kein Budget mehr vorhanden ist; Wiederholung erfolgt ausdrücklich oder durch einen externen Scheduler.
+
+#### Scenario: Fehler verbraucht Anfragebudget
+- **WHEN** eine externe Anfrage fehlschlägt und wiederholt werden soll
+- **THEN** zählt der Versuch gegen das Anfragebudget und es entsteht keine unbeschränkte Wiederholungsschleife
+
+#### Scenario: Offener Recherchemodus
+- **WHEN** ein Lauf Recherche außerhalb der Domänen-Allowlist erlaubt
+- **THEN** bleiben Beleg-, Ontologie-, Konflikt- und Promotionsprüfungen unverändert verbindlich
+
+### Requirement: Mutationsfreie Vorschau
+
+Ein Dry-run SHALL geplante Entscheidungen einschließlich ihrer Gründe liefern, ohne Kandidaten, Recherchefortschritt, Quellen, Fakten, Indizes oder Modelle zu persistieren. Er SHALL bestehende Kandidaten und deren Belege lesend berücksichtigen, damit die Vorschau auf demselben Ausgangsstand wie eine tatsächliche Übernahme beruht. Externe Aufrufe SHALL weiterhin ausdrücklich angefordert und budgetiert sein.
+
+#### Scenario: Bereits gespeicherte Evidenz vervollständigt einen Kandidaten
+- **WHEN** ein Dry-run einen neuen Beleg zu einem bereits gespeicherten Kandidaten findet
+- **THEN** bewertet er die kombinierte Evidenz im Speicher und meldet dieselbe geplante Entscheidung wie ein echter Lauf auf demselben Ausgangsstand, ohne Dateien zu ändern
+
+### Requirement: Konsistente Veröffentlichung
+
+Ein übernommener Änderungsbatch SHALL Quellen, Entitäten, Aussagen, Revisionen und dazu passende Laufzeitindizes konsistent veröffentlichen. Leser SHALL niemals einen gemischten Stand aus alten und neuen Daten erhalten. Bei einer laufenden oder unterbrochenen Veröffentlichung SHALL entweder der letzte vollständige Stand verfügbar bleiben oder ein ausdrücklicher vorübergehender Nichtverfügbarkeitsstatus erscheinen. Ein fehlgeschlagener Batch SHALL keine teilweise übernommene Wissensänderung hinterlassen.
+
+#### Scenario: Indexaufbau schlägt fehl
+- **WHEN** ein Batch fachlich validiert ist, aber ein notwendiger Laufzeitindex nicht erfolgreich gebaut werden kann
+- **THEN** bleibt der letzte vollständige Wissensstand maßgeblich und die Kandidaten werden nicht als übernommen gemeldet
+
+#### Scenario: Unterbrechung während Veröffentlichung
+- **WHEN** der Prozess während der Veröffentlichung abbricht
+- **THEN** wird vor weiteren Abfragen oder Übernahmen der letzte konsistente Stand wiederhergestellt oder die Veröffentlichung nachvollziehbar abgeschlossen
+
+### Requirement: Ein koordinierter Schreiber und aktualisierte Leser
+
+Das System SHALL überlappende lokale Übernahmeläufe verhindern oder nacheinander ausführen. Nach erfolgreicher Veröffentlichung SHALL Grounding, symbolische Abfragen, Graphabfragen, Vektorsuche und optionale LNN-Signale denselben veröffentlichten KG-Stand referenzieren. Ein älteres neuronales Modell SHALL nicht als aktuell ausgegeben werden.
+
+#### Scenario: Zwei lokale Wachstumsläufe
+- **WHEN** ein zweiter Lauf während einer aktiven Veröffentlichung schreiben möchte
+- **THEN** wartet er oder endet mit einem eindeutigen Belegt-Status, ohne die Dateien des ersten Laufs zu überschreiben
+
+#### Scenario: Erste Abfrage nach erfolgreicher Übernahme
+- **WHEN** ein neuer Fakt veröffentlicht wurde
+- **THEN** sehen die folgenden Grounding- und Abfrageaufrufe den passenden neuen Stand statt veralteter Caches
+
+### Requirement: Auditierbarer Laufbericht und Wiederaufnahme
+
+Jeder Lauf SHALL Ausgangs- und Ergebnisversion, Recherchegründe, Budgetverbrauch, Quellenidentitäten, Kandidatenentscheidungen, tatsächliche Promotions und Fehler berichten. Bereits übernommene Kandidaten SHALL bei Wiederaufnahme nicht erneut als Wissenszuwachs zählen. Fehlgeschlagene externe Abrufe SHALL keine positiven Ersatzbelege erzeugen; sensible Zugangsdaten SHALL nicht im Bericht stehen.
+
+#### Scenario: Unterbrechung nach erfolgreicher Veröffentlichung
+- **WHEN** ein Lauf nach dem Commit, aber vor seinem Abschlussbericht unterbrochen wurde
+- **THEN** erkennt der nächste Lauf den bereits veröffentlichten Batch und erzeugt keine zweite Promotion desselben Wissens
+
+### Requirement: Reproduzierbare Abnahme des Rückkopplungskreislaufs
+
+Das System SHALL einen offline reproduzierbaren Piloten mit eingefrorenem Wikidata-Teilgraphen und geprüften Publikationsauszügen besitzen. Die Abnahme SHALL einen echten neuen Entitäts-/Beziehungsfall, dessen Nutzung im zweiten Lauf, einen Gegenbeleg, eine zeitliche Revision und mindestens einen absichtlich ungültigen Beleg enthalten. Der Bericht SHALL korrekte Übernahmen, falsche Übernahmen, zurückgestellte Fälle, Dubletten und verwendete Belege getrennt ausweisen; Grounding-Genauigkeit allein SHALL nicht als Nachweis gelungenen Wissenswachstums gelten.
+
+#### Scenario: Vollständiger Pilot über zwei Läufe
+- **WHEN** der eingefrorene Pilot zweimal ausgeführt und anschließend wiederholt wird
+- **THEN** wird der vorgesehene belegte Zuwachs veröffentlicht und im zweiten Lauf verwendet, ungültige oder widersprüchliche Kandidaten bleiben außerhalb der automatischen Übernahme, historische Antworten bleiben nachvollziehbar und eine Wiederholung erzeugt keine Dubletten
