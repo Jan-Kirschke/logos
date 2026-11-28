@@ -1,392 +1,305 @@
+<div align="center">
+
 # Logos
 
-Neuro-symbolic NLU system: natural language is parsed into formal logic,
-validated against a curated knowledge graph, and inferred over by a
-defeasible reasoner. A Liquid Neural Network sits beside the symbolic
-inference engine and flags premises that are structurally inconsistent
-with the knowledge graph.
+### Evidence-aware neuro-symbolic reasoning
 
-**Where to look:**
-- **[DOCS.md](DOCS.md)** -- methodology, per-module function reference,
-  development guide, glossary. Start here when you want to *modify* code.
-- This README -- setup + status + a quick tour. Start here on a fresh clone.
-- `~/.claude/plans/rolle-du-bist-ein-distributed-dawn.md` -- the full
-  architectural plan with design-decision rationale and pushback notes.
+**Logos combines defeasible logic, a versioned knowledge graph and an optional Liquid Neural Network to answer questions with explicit evidence, uncertainty and audit trails.**
+
+[![Python](https://img.shields.io/badge/python-%3E%3D3.11-3776ab?style=flat-square)](https://www.python.org/)
+[![Package manager](https://img.shields.io/badge/managed%20with-uv-6f42c1?style=flat-square)](https://docs.astral.sh/uv/)
+[![Symbolic engine](https://img.shields.io/badge/logic-Clingo-0ea5e9?style=flat-square)](https://potassco.org/clingo/)
+[![Agent interface](https://img.shields.io/badge/agents-MCP-22c55e?style=flat-square)](https://modelcontextprotocol.io/)
+[![Prototype status](https://img.shields.io/badge/status-research%20prototype-f59e0b?style=flat-square)](#status)
+
+[Quickstart](#quickstart) · [Why Logos?](#why-logos) · [Architecture](#architecture) · [Commands](#commands) · [Development](#development)
+
+</div>
+
+---
+
+## What is Logos?
+
+Large language models are good at language, but they are not reliable sources of truth. Logos takes a different approach:
+
+1. **Parse** a question into a typed intermediate representation.
+2. **Ground** words such as `pingu` or `can fly` to concrete graph identities.
+3. **Reason** with defeasible rules and explicit exceptions.
+4. **Check** provenance, time, conditions and conflicts.
+5. **Answer** with a structured verdict and a replayable trace.
+
+A canonical example is the penguin problem:
+
+> Birds typically fly. Pingu is a bird. Pingu is an exception to the flight rule.
+
+A classical closed-world system may produce a misleading negative answer. Logos keeps the distinction visible: defaults can be blocked, missing evidence is not negation, and conflicts are not hidden by a score.
+
+## Why Logos?
+
+| Capability | What it means |
+| --- | --- |
+| **Defeasible logic** | Defaults such as `birds typically fly` can have explicit exceptions. |
+| **Open-world answers** | `unknown` is different from `refuted`; `conflicted` is different from both. |
+| **Evidence-aware growth** | New claims are staged, compared with existing knowledge, reviewed and published as a batch. |
+| **Versioned provenance** | Assertions, source versions, passages, revisions and derivations remain addressable. |
+| **Graph-grounded NLU** | Lexical and vector candidates are disambiguated with typed graph context. |
+| **Optional LNN signal** | The Liquid Neural Network flags structural surprise; it never overrides symbolic inference. |
+| **Offline-first pilot** | Wikidata and publication fixtures can be replayed without network access. |
+| **MCP support** | AI agents can search and query the graph through read-focused tools. |
+
+### Truth states
+
+Every structured query can expose one of these states:
+
+| State | Meaning | `holds` |
+| --- | --- | --- |
+| `confirmed` | Positive support exists. | `true` |
+| `refuted` | Explicit negative support exists. | `false` |
+| `unknown` | No safe positive or negative support exists. | `null` |
+| `conflicted` | Positive and negative support remain unresolved. | `null` |
+| `ungrounded` | The question or identity could not be resolved. | separate parse/grounding result |
 
 ## Status
 
-| Module | Status |
-| --- | --- |
-| **Spike 0** — Defeasible-logic validation (Clingo only) | done; see `spike/` |
-| **M3 V1 core** — YAML source -> ASP + KuzuDB materializer | done; see `m3/`, run `python -m m3.verify` |
-| **M3 V1 vectors** — LanceDB embedding layer (BGE-small via FastEmbed) | done; grounding queries verified |
-| **M3 V1 MCP** — Agent-facing MCP server (6 tools, FastMCP stdio) | done; smoke-tested, in-process + stdio client both work |
-| **M3 V1.5** — Source Trust Score (STS) + assertion versioning | done; `python -m m3.smoketest_milestone1` |
-| **LNN V1** — Random-walk pipeline + LTC consistency classifier | done; overfit smoke-test passes (60 samples, 100% train acc) |
-| **M1 V1** — Semantic parser (NL -> defeasible IR), template-based + grounder | done; 9/9 smoke tests pass for the supported grammar |
-| **M1 V1.5** — LLM-based NLU->LIR parser (Gemini AI Studio or OpenAI + fallback) | done; `python -m lnn.smoketest_parser` |
-| **Self-checking loop V1** — Orchestrator chains M1 -> ground -> Clingo -> LNN -> Answer | done; 8/8 end-to-end Pinguin tests pass |
-| **Hybrid V1** — LNN-Clingo reconciler with agree/disagree/uncertain flags | done (built into orchestrator) |
-| **Investigative Agent V2** — Serper Scholar search + GPT-4o-mini analysis + STS verification | done; `python -m orchestrator.smoketest_v2` |
-| **Scholar Crawler V3** — Autonomous bootstrapping via literature crawl | done; `python -m orchestrator.smoketest_v3` |
-| **Curiosity Loop** — Autonomous scouting via LNN uncertainty + investigation | done; `python -m orchestrator.curiosity_loop` |
+Logos is a **research prototype**, not a production knowledge service. The current repository includes:
 
-## Layout
+- a working symbolic pipeline from natural language to Clingo inference;
+- typed and versioned assertions with provenance and time-aware queries;
+- graph-constrained grounding with biology and materials benchmarks;
+- staged publication with locks, journals, backups and recovery;
+- an offline Wikidata seed and publication pilot;
+- an optional LNN consistency signal with safe handling of missing labels/classes;
+- a complete offline test suite and OpenSpec implementation plan.
 
-```
-logos/
-  ontology/     Concept hierarchy, properties, sources (YAML, agent-readable)
-  facts/        Concrete entities + assertions (YAML)
-  rules/        Defeasible rules (YAML)
-  m1/           Semantic parser: IR schema, grounder, template parser
-  m3/           Loader, materializers (ASP + KuzuDB + LanceDB), MCP server, bootstrapper
-  lnn/          Random walks, sample gen, LTC classifier, training, inference, LIR parser
-  orchestrator/ Self-checking loop: NL question -> Answer + audit trace, agents, crawler
-  spike/        Foundational defeasible-logic validation (done)
-  build/        Materialized runtime artifacts (gitignored, regenerable)
+The live publication gate is intentionally opt-in. Offline pilot success is not a claim of scientific truth or broad-domain generalization.
+
+## Quickstart
+
+### Requirements
+
+- Python **3.11+**
+- [uv](https://docs.astral.sh/uv/)
+- Optional: PyTorch and `ncps` for the LNN extra
+
+### Install
+
+```bash
+git clone https://github.com/Jan-Kirschke/logos.git
+cd logos
+uv sync --extra dev
 ```
 
-## Setup
+Install the optional LNN stack when needed:
 
-The project uses [uv](https://docs.astral.sh/uv/) for dependency
-management. Lockfile (`uv.lock`) is committed for reproducible installs.
-
-```
-uv sync --all-extras    # full install: M3 + M1 + LNN + dev tools
-uv sync                 # core install: M3 + M1 + orchestrator in
-                        # symbolic-only mode (skips torch + ncps)
+```bash
+uv sync --extra dev --extra lnn
 ```
 
-Optional groups:
-  - `lnn`: torch + ncps (~2GB; required for the LNN consistency check
-    and training; the orchestrator gracefully degrades without it)
-  - `dev`: pytest + ruff
-  - `m4`: reserved for the second-brain layer (currently empty)
+### Build the local indexes
 
-First run of `m3.build` downloads the BGE-small ONNX model (~130MB) from
-HuggingFace into a fastembed cache; later runs reuse it.
+The YAML files are the source of truth. The build creates an ASP program, a KuzuDB graph index and a LanceDB vector index in a separate staged directory before publishing the runtime state.
 
-## Required environment variables
-
-| Variable | Used By | Purpose |
-| --- | --- | --- |
-| `SERPER_API_KEY` | InvestigativeAgent, ScholarCrawler | Google Scholar search via Serper API |
-| `GEMINI_API_KEY` | LIR Parser / Dashboard traces | Google AI Studio; preferred when set |
-| `GEMINI_MODEL` | LIR Parser / Dashboard traces | Gemini model ID; default `gemini-3.8-flash` |
-| `OPENAI_API_KEY` | OntologyBootstrapper, InvestigativeAgent, LIR Parser fallback | GPT-4o-mini for extraction & analysis |
-
-When `GEMINI_API_KEY` is set, the LIR Parser uses Google's OpenAI-compatible
-AI Studio endpoint; otherwise it uses `OPENAI_API_KEY` if present. Without
-LLM keys, parsing falls back locally to deterministic heuristics. For Dashboard
-traces in PowerShell:
-
-```powershell
-$env:GEMINI_API_KEY = "<Google AI Studio API key>"
-$env:GEMINI_MODEL = "gemini-3.8-flash"
-uv run python -m dashboard.build --no-lnn
+```bash
+uv run python -m m3.build
+uv run python -m m3.verify
 ```
 
-The key stays in the shell environment, not in the repository. `--no-lnn`
-disables only LNN training; Dashboard trace parsing still uses the configured LLM.
+The first vector build may download the BGE-small ONNX model. For symbolic-only iteration:
 
-## All commands
-
-### KG build & verify
-
-```
-uv run python -m m3.build                   # YAML -> build/program.lp + build/kg.kuzu + build/kg.lance
-uv run python -m m3.build --skip-vectors    # same, skip embedding step (faster iteration)
-uv run python -m m3.verify                  # rebuild + spike invariants + KuzuDB + LanceDB checks
-uv run python -m m3.smoketest_milestone1    # test STS calculation + versioning + assertion weights
+```bash
+uv run python -m m3.build --skip-vectors
 ```
 
-### MCP server (AI agent integration)
-
-```
-uv run python -m m3.mcp_server              # MCP stdio server (6 tools)
-uv run python -m m3.smoketest_tools         # validate tool implementations
-```
-
-See [Agent integration (MCP server)](#agent-integration-mcp-server) for
-configuration and the full tool reference.
-
-### Semantic parser (M1)
-
-```
-uv run python -m m1.smoketest               # 10 test cases: universals, facts, ungrounded
-```
-
-### LNN consistency classifier
-
-```
-uv run python -m lnn.samples                # inspect generated training samples
-uv run python -m lnn.smoketest              # build + train + overfit check (loss < 0.5, acc >= 0.9)
-uv run python -m lnn.smoketest_parser       # test LLM-based NLU -> LIR parser
-uv run python -m lnn.train_siamese          # train Siamese logic embedding space
-```
-
-### Orchestrator & question answering
-
-```
-uv run python -m orchestrator.smoketest         # 8 E2E tests (Pinguin EN+DE, Tweety, Perry, Rex, ...)
-uv run python -m orchestrator.smoketest_v2      # InvestigativeAgent + Clingo weak constraints (Milestones 1-4)
-uv run python -m orchestrator.smoketest_v3      # ScholarCrawler bootstrapping (V3)
-uv run python -m orchestrator.curiosity_loop     # Autonomous scouting: scan for uncertain facts, investigate, rebuild
-```
-
-### Quick test
-
-```
-uv run python test.py                        # manual test of 3 claims (earth flat, bats echolocation, blue whales)
-```
-
-### Spike (defeasible logic prototype)
-
-```
-uv run python spike/run_spike.py             # Clingo-only: 11 tests + non-monotonicity demo
-```
-
-## Quick start: ask a question
+### Ask a question
 
 ```python
 from orchestrator.pipeline import ask
 
-a = ask("Can pingu fly?")
-print(a.verdict.human_answer)
-# No. (can_fly(pingu)) pingu is a bird so the default rule 'birds_fly'
-# would normally apply, but pingu is a known exception (ab_fly).
-# LNN agrees with the symbolic verdict (strong signal; P(consistent)=0.000, sigma=0.000).
+answer = ask("Can pingu fly?", run_lnn=False)
+
+print(answer.verdict.truth_status)
+print(answer.verdict.human_answer)
+print(answer.trace.model_dump_json(indent=2))
 ```
 
-The full `Answer` object carries a structured `Trace` -- one event per
-pipeline step -- making every verdict replayable and auditable.
+The returned `Answer` contains a structured `Verdict` and a step-by-step `Trace` for parsing, grounding, symbolic inference, reconciliation and optional investigation.
 
-## Pipeline overview
+## Architecture
 
-```
-   NL question
-       ↓
-  ┌──────────────┐
-  │  LIR Parser  │  parse_to_lir() — Gemini / OpenAI or heuristic fallback
-  └──────┬───────┘
-         ↓ LIR AST
-  ┌──────────────┐
-  │   Grounder   │  symbol → KG node-id (lexicon + LanceDB embedding search)
-  └──────┬───────┘
-         ↓ symbol_ids
-  ┌──────────────┐
-  │   Clingo     │  defeasible ASP inference → holds(bool) + reason
-  └──────┬───────┘
-         ↓ verdict
-  ┌──────────────┐
-  │   LNN        │  MC-Dropout consistency check → P(consistent), σ
-  └──────┬───────┘
-         ↓ two signals
-  ┌──────────────────┐
-  │   Reconciler     │  flag: agreement / disagreement / uncertain / ungrounded
-  └──────┬───────────┘
-         ↓
-  ┌──────────────────────────────────────────────────┐
-  │   Investigative Agent (triggered on disagreement) │
-  │   → Serper Scholar search + GPT-4o-mini analysis  │
-  │   → STS calculation → YAML update → rebuild+retrain│
-  └──────────────────────────────────────────────────┘
-         ↓
-   Answer + Trace
+```mermaid
+flowchart LR
+    A[Question] --> B[M1 Parser]
+    B --> C[Graph Grounder]
+    C --> D[M3 Knowledge Graph]
+    D --> E[Clingo / ASP]
+    D --> F[LNN signal]
+    E --> G[Reconciler]
+    F --> G
+    G --> H[Answer + Trace]
+
+    I[Scholar / local document] --> J[Candidate staging]
+    J --> K[Evidence + policy gates]
+    K --> L[Staged YAML + indexes]
+    L --> M[Publisher]
+    M --> D
 ```
 
-## Self-checking loop (orchestrator)
-
-A natural-language yes/no question is parsed, grounded, evaluated by
-Clingo, double-checked by the LNN, then reconciled into an `Answer`
-with a structured `Trace`.
-
-Reconciler flags:
-
-| Flag | Meaning |
-| --- | --- |
-| `agreement` | Clingo and LNN concur (the normal case in-distribution) |
-| `disagreement` | Symbolic verdict stands but premise looks structurally suspect; triggers InvestigativeAgent |
-| `uncertain` | LNN uncertainty too high to corroborate |
-| `ungrounded` | Question / entity / predicate could not be grounded to KG ids |
-
-### Investigative Agent (V2)
-
-When the reconciler detects `disagreement` or high uncertainty, the
-**InvestigativeAgent** is triggered to self-correct:
-
-1. **Serper Google Scholar search** for the entity + predicate
-2. **GPT-4o-mini analysis** of search results (extracts confirmation,
-   paper metadata, quote)
-3. **Source Trust Score (STS)** calculation
-4. If STS >= threshold (default 0.75): writes the finding as a new
-   source + assertion to the YAML files
-5. **Auto-rebuild & retrain**: clears all caches, re-materializes KG,
-   retrains LNN
-6. **Recomputes the answer** against the updated KG
-
-```
-uv run python -m orchestrator.smoketest_v2   # validates self-correction for "dracula flight_ability"
-```
-
-### Scholar Crawler (V3)
-
-The **ScholarCrawler** bootstraps new ontology from scientific literature:
-
-1. `crawl_and_bootstrap(topic)` — searches Serper Scholar for the topic
-2. Concatenates article snippets into a text corpus
-3. **OntologyBootstrapper.bootstrap_from_text(text)** — GPT-4o-mini
-   extracts: concepts, properties, rules, entities, assertions
-4. Integrates discoveries into YAML files (with evolution log at
-   `build/ontology_evolution.log`)
-5. Auto-rebuild & retrain
-
-```
-uv run python -m orchestrator.smoketest_v3  # validates bootstrapping "rattlesnake infrared_sensing"
-```
-
-### Safe autonomous Scholar growth
-
-`orchestrator.knowledge_growth` is the guarded successor to direct crawler
-writes. Scholar is used for discovery; every candidate stores direct links to
-the underlying publications and short evidence excerpts under `candidates/`.
-Only facts can be promoted automatically. Concepts, properties, and rules stay
-in `needs_review`.
-
-Automatic promotion requires two independent publications, at least one
-peer-reviewed source, `STS >= 0.75`, combined confidence `>= 0.85`, and no
-unresolved conflict. Defaults and domain mode live in `growth.yaml`.
+### Repository map
 
 ```text
-# Inspect real results without writing candidates or KG facts
-uv run python -m orchestrator.knowledge_growth --topic "honey bee powered flight" --domain biology --dry-run
-
-# Persist candidates and promote facts that clear every gate
-uv run python -m orchestrator.knowledge_growth --topic "honey bee powered flight" --domain biology
-
-# Allow research outside the configured domain allow-list
-uv run python -m orchestrator.knowledge_growth --topic "quantum error correction" --domain physics --mode open --dry-run
+logos/
+├── ontology/       shared concepts, properties and sources
+├── facts/          legacy/core entity bundles
+├── datasets/       domain bundles for biology, materials and vehicles
+├── rules/          defeasible rules and exception markers
+├── m1/             parser, IR, graph grounding and benchmarks
+├── m3/             schema, loader, ASP/Kuzu/Lance builds, MCP and publishing
+├── lnn/            samples, walks, LTC model, inference and training
+├── orchestrator/   question answering, evidence growth and offline pilot
+├── dashboard/      self-contained trace/taxonomy dashboard
+├── benchmarks/     grounded cases and publication fixtures
+└── openspec/       design contracts, tasks and archived changes
 ```
 
-The command is a bounded one-shot job suitable for Task Scheduler or cron. It
-defaults to 10 queries, 20 inspected papers, and 5 promotions per run. Run the
-opt-in, mutation-free live integration test with
-`RUN_LIVE_SCHOLAR=1 uv run pytest -q orchestrator/test_live_scholar.py`.
+## Commands
 
-### Curiosity Loop
+### Tests and smoke checks
 
-Autonomous exploration: scans all (entity, predicate) pairs in the KG,
-identifies the top-3 most uncertain via LNN MC-Dropout, investigates
-the #1 gap using the InvestigativeAgent, then rebuilds and retrains.
-
-```
-uv run python -m orchestrator.curiosity_loop
-```
-
-## Semantic parser (M1 V1)
-
-NL premise -> defeasible-aware IR. V1 frontend is template/regex-based;
-production M1 will fine-tune an LLM with constrained decoding. The IR
-contract (`m1/ir.py`) and grounder (`m1/grounder.py`) are designed to
-remain stable across that swap.
-
-```
+```bash
+uv run pytest -q
 uv run python -m m1.smoketest
+uv run python -m m1.smoketest_domains
+uv run python -m m3.smoketest_milestone1
 ```
 
-Supported grammar:
+### Grounding benchmarks
 
-| Pattern | IR form | Example |
-| --- | --- | --- |
-| `All X are Y` (concept->concept) | `strict_universal` | `All penguins are birds` |
-| `All X <verb> Y` | `strict_universal` if hinted else `defeasible_universal` | `All sparrows can fly` |
-| `X <verb> Y` (generic plural) | `defeasible_universal` | `Birds can fly` |
-| `<Name> is a X` | `instance_fact` (existing or new entity) | `Tweety is a sparrow` |
-| `<Name> has/lacks Y` | `property_fact` | `pingu has swims` |
-| Out of grammar | `unrecognized` with hint | `If it rains the street is wet` |
+```bash
+uv run python -m m1.grounding_benchmark \
+  --project-root . \
+  --dataset benchmarks/grounding/biology \
+  --output-dir build/grounding_benchmark/biology
 
-## LNN consistency classifier (V1)
-
-The LTC-based classifier predicts whether a (entity, predicate) pair is
-consistent with the KG's structure. It *never* overrides Clingo, only
-flags premises that look structurally suspicious.
-
-```
-uv run python -m lnn.samples       # see what training samples are generated
-uv run python -m lnn.smoketest     # build (if needed) + train + overfit check
+uv run python -m m1.grounding_benchmark \
+  --project-root . \
+  --dataset benchmarks/grounding/materials \
+  --output-dir build/grounding_benchmark/materials
 ```
 
-V1 caveats:
-  - With ~30 entities and ~60 samples, the model overfits cleanly but
-    does not generalize. That's the V1 success criterion (pipeline
-    validation, not accuracy).
-  - Training is CPU-only and takes < 1 minute for 200 epochs.
+Both benchmarks are offline and compare grounding without context against graph-assisted grounding.
 
-## Agent integration (MCP server)
+### Evidence-aware growth
 
-After building, expose the KG to AI agents via the MCP server:
+Preview and execute bounded research explicitly:
 
+```bash
+uv run python -m orchestrator.knowledge_growth --help
+
+# Mutation-free candidate/policy preview
+uv run python -m orchestrator.knowledge_growth \
+  --topic "honey bee powered flight" \
+  --domain biology \
+  --dry-run
 ```
-uv run python -m m3.mcp_server         # speaks stdio
-uv run python -m m3.smoketest_tools    # validate the tool implementations
+
+Normal questions do not mutate the graph. Explicit research uses the same candidate, evidence, conflict and publication path as the growth service.
+
+### Wikidata seed
+
+The seed is frozen, bounded and checksum-verified. Preview is the default:
+
+```bash
+uv run python -m m3.wikidata \
+  --seed-dir datasets/biology/wikidata-seed \
+  --project-root .
+
+# Explicitly approve publication through the common publisher
+uv run python -m m3.wikidata \
+  --seed-dir datasets/biology/wikidata-seed \
+  --project-root . \
+  --approve
 ```
 
-Six tools are exposed:
+### Migration and recovery
 
-| Tool | Purpose |
-| --- | --- |
-| `search_kg` | Semantic search via LanceDB; the grounding entry point |
-| `get_node` | Full structured detail for any node by id |
-| `list_concepts` | Concept hierarchy (parent -> children, root list) |
-| `list_rules` | All defeasible rules + known exceptions |
-| `query` | Run Clingo inference; e.g. `query("can_fly", "pingu")` returns `holds=false` with a natural-language reason |
-| `query_cypher` | Read-only Cypher pass-through against the KuzuDB graph (writes blocked) |
+```bash
+# Read-only preview
+uv run python -m m3.migration --project-root .
 
-### Registering with Claude Code
+# Explicitly confirmed migration
+uv run python -m m3.migration --project-root . --apply --confirm
 
-Add to your `.claude/.mcp.json` (project) or `~/.claude/.mcp.json` (global):
+# Recover an interrupted publication journal
+uv run python -m m3.publisher --project-root . --recover
+```
+
+### Offline pilot and live gate
+
+```bash
+uv run python -m orchestrator.pilot
+uv run python -m orchestrator.live_dry_run \
+  --project-root . \
+  --topic "honey bee powered flight" \
+  --domain biology
+```
+
+The live dry-run performs no network access unless `--enable` is supplied. Even when enabled, it stays mutation-free and never promotes unattended facts.
+
+### MCP server
+
+Start the read-focused MCP server over stdio:
+
+```bash
+uv run python -m m3.mcp_server
+```
+
+A minimal Claude Code configuration is available in [.mcp.json.example](.mcp.json.example):
 
 ```json
 {
   "mcpServers": {
     "logos-kg": {
-      "command": "python",
-      "args": ["-m", "m3.mcp_server"],
+      "command": "uv",
+      "args": ["run", "python", "-m", "m3.mcp_server"],
       "cwd": "/absolute/path/to/logos"
     }
   }
 }
 ```
 
-After restart, the agent can call `logos-kg.search_kg`, `logos-kg.query`,
-etc. directly. A sample config lives at `.mcp.json.example`.
+Available tools include `search_kg`, `get_node`, `list_concepts`, `list_rules`, `query`, `query_assertions` and read-only `query_cypher`.
 
-## Decisions locked in
+## Configuration and optional services
 
-- **Logic:** defeasible / non-monotonic, via ASP (Clingo)
-- **KG storage:** JSON-LD + YAML source files in git, materialized to
-  KuzuDB (graph) + LanceDB (vectors) at build time
-- **M2 core:** Clingo (primary inference) + Liquid NN (consistency
-  classifier, never overrides Clingo)
-- **Agent interface:** MCP server so LLM agents can read/query the KG
-  directly
-- **Self-correction:** InvestigativeAgent + ScholarCrawler + CuriosityLoop
-  bootstrap and verify facts autonomously
-- **Target scale:** 10k - 1M facts, domain-specific expert system
-  (not web-scale)
+| Variable | Used for |
+| --- | --- |
+| `OPENAI_API_KEY` | Structured claim extraction and controlled analysis |
+| `SERPER_API_KEY` | Google Scholar discovery |
+| `GEMINI_API_KEY` | Optional LIR parser backend |
+| `GEMINI_MODEL` | Optional Gemini model override |
+| `LOGOS_ENABLE_DOCUMENT_FETCH=1` | Enable document retrieval after discovery |
 
-## Evidence-aware growth (Offline-Pilot)
+No API key is required for the offline tests, local KG queries, frozen seed validation or publication fixtures.
 
-Der Wachstumszyklus schreibt nicht direkt in den aktiven KG: `GrowthService` legt Kandidaten ab, prüft Quellen und veröffentlicht einen vollständigen YAML/ASP/Kuzu/Lance-Stand über Staging und den lokalen Publisher. `truth_status` unterscheidet `confirmed`, `refuted`, `unknown` und `conflicted`; `holds` ist bei Nichtwissen und Konflikt `null`.
+## Development
+
+The project uses [OpenSpec](https://github.com/Fission-AI/OpenSpec) artifacts under `openspec/` to keep behavior, design and implementation tasks aligned.
 
 ```bash
-uv run python -m orchestrator.knowledge_growth --help
-uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed --project-root .
-uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed --project-root . --approve
-uv run python -m m3.migration --project-root .
-uv run python -m m3.migration --project-root . --apply --confirm
-uv run python -m m3.publisher --project-root . --recover
-uv run python -m orchestrator.pilot
+uv run pytest -q
+openspec validate evidence-grounded-knowledge-growth --strict
 ```
 
-Seed-Import und Migration sind standardmäßig Vorschauen; Live-Abruf ist opt-in. Publikations-Snippets dienen nur der Entdeckung. Der Biologie-Pilot ist offline reproduzierbar, aber kein Generalisierungs- oder wissenschaftlicher Wahrheitsnachweis.
+Read [DOCS.md](DOCS.md) for module-level details, schema contracts, design decisions and operational notes. [PROJEKTBESCHREIBUNG.md](PROJEKTBESCHREIBUNG.md) contains the longer German project description.
+
+## Limitations
+
+- The parser still supports a deliberately bounded grammar.
+- The LNN is an optional structural signal, not a truth oracle.
+- The offline fixtures are small pilot datasets.
+- A publication passage can be checked for identity and relevance, but no software system can guarantee scientific truth from text alone.
+- Live source access and unattended promotion remain gated until the live acceptance check is explicitly enabled and passed.
+
+## License
+
+No license file is currently included. Treat the repository as source-available until a license is added.
