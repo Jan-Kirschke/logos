@@ -149,6 +149,33 @@ def test_runtime_allowlist_extension_accepts_only_explicit_public_host(monkeypat
     assert result.document is not None
 
 
+def test_search_errors_become_report_errors_instead_of_tracebacks(tmp_path):
+    class Search:
+        def search(self, query, limit):
+            raise RuntimeError("HTTP 400 from search provider")
+
+    class Extractor:
+        def extract(self, *args, **kwargs):
+            raise AssertionError("failed search must not reach extraction")
+
+    service = GrowthService(
+        search=Search(),
+        extractor=Extractor(),
+        repository=CandidateRepository(tmp_path / "candidates"),
+        promoter=object(),
+        policy=PromotionPolicy(),
+        active_knowledge=lambda: KnowledgeGraph(),
+    )
+    report = service.run(
+        [GrowthTopic(query="invalid provider query", domain="biology")],
+        GrowthConfig(mode="bounded", allowed_domains={"biology"}),
+    )
+
+    assert report.search_errors == 1
+    assert report.papers == 0
+    assert "search failed" in report.errors[0]
+
+
 def test_document_fetch_errors_become_report_errors_instead_of_tracebacks(tmp_path):
     class Search:
         def search(self, query, limit):

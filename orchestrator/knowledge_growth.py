@@ -1788,6 +1788,7 @@ class GrowthReport(BaseModel):
     documents: int = 0
     skipped_documents: int = 0
     fetch_errors: int = 0
+    search_errors: int = 0
     extraction_errors: int = 0
     llm_calls: int = 0
     context_nodes: int = 0
@@ -1877,7 +1878,15 @@ class GrowthService:
                 break
 
             paper_budget = config.max_papers - report.papers
-            papers = self.search.search(topic.query, paper_budget)[:paper_budget]
+            try:
+                papers = self.search.search(topic.query, paper_budget)[:paper_budget]
+            except Exception as exc:
+                report.search_errors += 1
+                report.errors.append(
+                    f"{topic.query}: search failed: {type(exc).__name__}: {exc}"
+                )
+                report.queries += 1
+                continue
             papers = prioritize_open_access_papers(papers)
             report.found_papers += len(papers)
             if self.document_loader is not None:

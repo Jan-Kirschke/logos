@@ -27,6 +27,8 @@ def run_live_dry_run(
     topic: str,
     domain: str,
     enable: bool = False,
+    max_queries: int = 10,
+    max_papers: int = 20,
 ) -> LiveDryRunResult:
     if not enable:
         return LiveDryRunResult(
@@ -48,6 +50,8 @@ def run_live_dry_run(
             mode="bounded",
             allowed_domains={domain},
             dry_run=True,
+            max_queries=max_queries,
+            max_papers=max_papers,
             max_promotions=0,
         ),
     )
@@ -88,12 +92,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--topic", required=True)
     parser.add_argument("--domain", required=True)
     parser.add_argument("--enable", action="store_true", help="Netzwerk-Gate ausdrücklich aktivieren")
+    parser.add_argument("--max-queries", type=int, default=10)
+    parser.add_argument("--max-papers", type=int, default=20)
     args = parser.parse_args(argv)
     result = run_live_dry_run(
         args.project_root,
         topic=args.topic,
         domain=args.domain,
         enable=args.enable,
+        max_queries=args.max_queries,
+        max_papers=args.max_papers,
     )
     output = result.model_dump_json(indent=2)
     try:
