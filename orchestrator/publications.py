@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import re
 from html.parser import HTMLParser
 import socket
 from datetime import UTC, datetime
@@ -27,6 +28,8 @@ class PublicationDocument(BaseModel):
     document_id: str = ""
     canonical_work_id: str
     source_url: str
+    provider: str = "unknown"
+    access_mode: Literal["open_access", "publisher", "local_fixture"] = "publisher"
     retrieved_at: datetime
     text_type: Literal["abstract", "full_text", "jats_xml", "local_fixture"]
     text: str
@@ -81,11 +84,14 @@ class PublicationFetchConfig(BaseModel):
             "journals.physiology.org",
             "ieeexplore.ieee.org",
             "www.pnas.org",
+            "www.mdpi.com",
+            "www.ebi.ac.uk",
         }
     )
     timeout_seconds: float = Field(default=15.0, gt=0.0)
     max_bytes: int = Field(default=2_000_000, ge=1)
     max_redirects: int = Field(default=3, ge=0)
+    max_retries: int = Field(default=1, ge=0)
 
 
 class DocumentFetchResult(BaseModel):
@@ -307,6 +313,35 @@ def validate_public_url(url: str, config: PublicationFetchConfig) -> None:
         raise ValueError("publication URL resolves to a private or local target")
 
 
+def prioritize_open_access_papers(papers: list[object]) -> list[object]:
+    """Stable-sort papers so known open-access routes are attempted first."""
+    def rank(paper: object) -> tuple[int, int]:
+        url = str(getattr(paper, "url", "")).casefold()
+        open_access = (
+            "pmc.ncbi.nlm.nih.gov" in url
+            or "www.ncbi.nlm.nih.gov/pmc" in url
+            or "europepmc.org" in url
+            or "openaccess" in url
+        )
+        return (0 if open_access else 1, papers.index(paper))
+
+    return sorted(papers, key=rank)
+
+
+def _provider_for_url(url: str) -> tuple[str, Literal["open_access", "publisher"]]:
+    host = urlparse(url).hostname or "unknown"
+    host = host.casefold().rstrip(".")
+    if host in {
+        "pmc.ncbi.nlm.nih.gov",
+        "www.ncbi.nlm.nih.gov",
+        "europepmc.org",
+        "www.mdpi.com",
+        "www.ebi.ac.uk",
+    }:
+        return host, "open_access"
+    return host, "publisher"
+
+
 def load_local_document(
     path: Path,
     *,
@@ -314,10 +349,14 @@ def load_local_document(
     source_url: str,
     text_type: Literal["abstract", "full_text", "jats_xml", "local_fixture"] = "local_fixture",
     retrieved_at: datetime | None = None,
+    provider: str = "local-fixture",
+    access_mode: Literal["open_access", "publisher", "local_fixture"] = "local_fixture",
 ) -> PublicationDocument:
     return PublicationDocument(
         canonical_work_id=canonical_work_id,
         source_url=source_url,
+        provider=provider,
+        access_mode=access_mode,
         retrieved_at=retrieved_at or datetime.now(UTC),
         text_type=text_type,
         text=path.read_text(encoding="utf-8"),
@@ -341,6 +380,19 @@ class _VisibleTextParser(HTMLParser):
     def handle_data(self, data: str) -> None:
         if not self._hidden:
             self.parts.append(data)
+
+
+def _looks_like_access_challenge(text: str) -> bool:
+    sample = text.casefold()[:5000]
+    markers = (
+        "checking your browser",
+        "recaptcha",
+        "captcha",
+        "access denied",
+        "enable javascript and cookies",
+        "just a moment",
+    )
+    return any(marker in sample for marker in markers)
 
 
 def _decode_publication_text(body: bytes, content_type: str) -> str:
@@ -369,19 +421,33 @@ def fetch_publication(
         import requests
 
         session = requests.Session()
-    for redirect_count in range(config.max_redirects + 1):
+    redirect_count = 0
+    retry_count = 0
+    retryable_statuses = {408, 425, 429, 500, 502, 503, 504}
+    while True:
         validate_public_url(current, config)
-        response = session.get(
-            current,
-            timeout=config.timeout_seconds,
-            allow_redirects=False,
-            stream=True,
-        )
+        try:
+            response = session.get(
+                current,
+                timeout=config.timeout_seconds,
+                allow_redirects=False,
+                stream=True,
+            )
+        except Exception as exc:
+            if retry_count < config.max_retries:
+                retry_count += 1
+                continue
+            return DocumentFetchResult(reason=f"publication request failed: {exc}")
         if 300 <= response.status_code < 400:
             location = response.headers.get("Location")
             if not location or redirect_count >= config.max_redirects:
                 return DocumentFetchResult(reason="redirect limit reached or Location missing")
+            redirect_count += 1
+            retry_count = 0
             current = urljoin(current, location)
+            continue
+        if response.status_code in retryable_statuses and retry_count < config.max_retries:
+            retry_count += 1
             continue
         if response.status_code >= 400:
             return DocumentFetchResult(reason=f"publication returned HTTP {response.status_code}")
@@ -402,16 +468,42 @@ def fetch_publication(
             )
         except UnicodeDecodeError:
             return DocumentFetchResult(reason="publication content is not supported UTF-8 text")
+        if _looks_like_access_challenge(text):
+            return DocumentFetchResult(reason="publication appears to be an access-challenge page")
+        provider, access_mode = _provider_for_url(current)
         return DocumentFetchResult(
             document=PublicationDocument(
                 canonical_work_id=canonical_work_id,
                 source_url=current,
+                provider=provider,
+                access_mode=access_mode,
                 retrieved_at=datetime.now(UTC),
                 text_type=text_type,
                 text=text,
             )
         )
     return DocumentFetchResult(reason="redirect limit reached")
+
+
+def fetch_pmc_document(
+    pmc_id: str,
+    *,
+    config: PublicationFetchConfig | None = None,
+    session=None,
+) -> PublicationDocument:
+    """Fetch a PMC full-text XML document through Europe PMC's public endpoint."""
+    if not re.fullmatch(r"PMC[1-9][0-9]*", pmc_id):
+        raise ValueError(f"invalid PMC identifier: {pmc_id}")
+    result = fetch_publication(
+        f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmc_id}/fullTextXML",
+        canonical_work_id=f"pmc:{pmc_id}",
+        text_type="jats_xml",
+        config=config,
+        session=session,
+    )
+    if result.document is None:
+        raise ValueError(result.reason or "PMC document unavailable")
+    return result.document
 
 
 def load_pilot_decisions(fixture_dir: Path) -> list[PilotDecisionFixture]:
@@ -460,6 +552,8 @@ def load_fixture_documents(fixture_dir: Path) -> list[PublicationDocument]:
             source_url=entry["source_url"],
             text_type=entry["text_type"],
             retrieved_at=datetime.fromisoformat(entry["retrieved_at"].replace("Z", "+00:00")),
+            provider=entry.get("provider", "local-fixture"),
+            access_mode=entry.get("access_mode", "local_fixture"),
         )
         if document.document_id != entry.get("document_id", document.document_id):
             raise ValueError(f"fixture document identity mismatch: {path}")

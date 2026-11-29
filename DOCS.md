@@ -916,7 +916,7 @@ uv run python -m orchestrator.live_dry_run \
   --enable
 ```
 
-`not_run` und `pending_access` sind erwartete Zustände ohne Live-Zugang. `blocked` bedeutet, dass mindestens ein Abruf-, Modell- oder Belegfehler vorlag; es wurden keine Kandidaten, Quellen, Indizes oder Promotions geschrieben. Nur exakte Passagen aus der gespeicherten Dokumentversion werden als Beleg akzeptiert. HTTP-403/418, nicht verfügbare Modelle und erfundene/paraphrasierte Zitate bleiben sichtbare Gate-Fehler.
+`not_run` und `pending_access` sind erwartete Zustände ohne Live-Zugang. `blocked` bedeutet, dass mindestens ein Abruf-, Modell- oder Belegfehler vorlag; es wurden keine Kandidaten, Quellen, Indizes oder Promotions geschrieben. Der Gate bevorzugt Open-Access-/PMC-Eingänge; nur exakte Passagen aus der gespeicherten Dokumentversion werden als Beleg akzeptiert. HTTP-403/418, nicht verfügbare Modelle und erfundene/paraphrasierte Zitate bleiben sichtbare Gate-Fehler.
 
 ---
 

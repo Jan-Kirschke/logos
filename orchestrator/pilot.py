@@ -27,7 +27,7 @@ from .knowledge_growth import (
     ScholarPaper,
     VerifiedPublicationMetadata,
 )
-from .publications import load_pilot_decisions
+from .publications import load_fixture_documents, load_pilot_decisions
 from .knowledge_growth import create_growth_service
 from m3.wikidata import import_seed
 
@@ -183,6 +183,7 @@ def run_offline_pilot(
                 encoding="utf-8",
             )
             FakePublisher(pilot_root).publish(FakeArtifacts(future_root))
+        documents = load_fixture_documents(PUBLICATIONS)
         decisions = load_pilot_decisions(PUBLICATIONS)
         repository = CandidateRepository(pilot_root / "candidates")
 
@@ -233,6 +234,16 @@ def run_offline_pilot(
                 "published_version": seed_result.published_version,
                 "changes": seed_result.changes,
             },
+            "publication_documents": [
+                {
+                    "document_id": document.document_id,
+                    "canonical_work_id": document.canonical_work_id,
+                    "content_sha256": document.content_sha256,
+                    "provider": document.provider,
+                    "access_mode": document.access_mode,
+                }
+                for document in documents
+            ],
             "publication_cases": len(decisions),
             "runs": {
                 "first": first.model_dump(mode="json"),

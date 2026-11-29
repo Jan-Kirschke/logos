@@ -28,7 +28,7 @@ from pydantic import (
 
 from m3.loader import load_kg
 from m3.reputation import SourceEvaluator
-from .publications import PublicationDocument
+from .publications import PublicationDocument, prioritize_open_access_papers
 from m3.schema import (
     Assertion,
     AssertionCondition,
@@ -1332,6 +1332,8 @@ class ExtractedEvidence(BaseModel):
 
     paper_index: StrictInt = Field(ge=0)
     excerpt: str
+    passage_start: StrictInt | None = Field(default=None, ge=0)
+    passage_end: StrictInt | None = Field(default=None, ge=0)
     stance: Literal["support", "contradict"] = "support"
 
     @field_validator("excerpt")
@@ -1340,6 +1342,14 @@ class ExtractedEvidence(BaseModel):
         if not value.strip():
             raise ValueError("extracted evidence excerpt must not be empty")
         return value
+
+    @model_validator(mode="after")
+    def _passage_bounds_match(self) -> ExtractedEvidence:
+        if (self.passage_start is None) != (self.passage_end is None):
+            raise ValueError("passage_start and passage_end must be supplied together")
+        if self.passage_start is not None and self.passage_end <= self.passage_start:
+            raise ValueError("passage_end must follow passage_start")
+        return self
 
 
 class ExtractedClaim(BaseModel):
@@ -1438,12 +1448,20 @@ class OpenAIClaimExtractor:
                                             "properties": {
                                                 "paper_index": {"type": "integer"},
                                                 "excerpt": {"type": "string"},
+                                                "passage_start": {"type": "integer", "minimum": 0},
+                                                "passage_end": {"type": "integer", "minimum": 1},
                                                 "stance": {
                                                     "type": "string",
                                                     "enum": ["support", "contradict"],
                                                 },
                                             },
-                                            "required": ["paper_index", "excerpt", "stance"],
+                                            "required": [
+                                                "paper_index",
+                                                "excerpt",
+                                                "passage_start",
+                                                "passage_end",
+                                                "stance",
+                                            ],
                                         },
                                     },
                                 },
@@ -1466,7 +1484,10 @@ class OpenAIClaimExtractor:
                         "Extract at most five claims explicitly supported or contradicted by the supplied "
                         "publication text. The response schema is mandatory: every claim MUST contain "
                         "subject, predicate, boolean value, kind and evidence; every evidence item MUST "
-                        "contain paper_index, excerpt and stance. Use the exact key names value and excerpt; "
+                        "contain paper_index, excerpt, passage_start, passage_end and stance. The offsets "
+                        "are character positions into the supplied document text; use them even when the "
+                        "model's copied excerpt has whitespace differences. Use the exact key names value "
+                        "and excerpt; "
                         "never use exact_excerpt, polarity or inferred truth fields. If no safe boolean claim "
                         "exists, return an empty claims array. Do not extract or invent publication metadata, "
                         "and do not decide whether a claim should be accepted. Use lowercase underscore identifiers."
@@ -1520,8 +1541,14 @@ class OpenAIClaimExtractor:
                 predicate = resolved_predicate or re.sub(
                     r"[^a-z0-9]+", "_", predicate.casefold()
                 ).strip("_")
-                if not subject or not predicate:
-                    raise ValueError("LLM identity could not be represented as a candidate")
+                if (
+                    not subject
+                    or not predicate
+                    or not re.fullmatch(r"[a-z][a-z0-9_]*", subject)
+                    or not re.fullmatch(r"[a-z][a-z0-9_]*", predicate)
+                ):
+                    # Keep malformed identity proposals out without discarding valid claims.
+                    continue
             claim = KnowledgeClaim(
                 subject=subject,
                 predicate=predicate,
@@ -1540,12 +1567,23 @@ class OpenAIClaimExtractor:
                 passage_start = None
                 passage_end = None
                 if paper.document is not None:
-                    passage_start = paper.document.text.find(excerpt)
-                    if passage_start < 0:
-                        raise ValueError(
-                            f"LLM evidence excerpt is not present in document {paper.document.document_id}"
-                        )
-                    passage_end = passage_start + len(excerpt)
+                    if extracted_evidence.passage_start is not None:
+                        passage_start = extracted_evidence.passage_start
+                        passage_end = extracted_evidence.passage_end
+                        assert passage_end is not None
+                        if passage_end > len(paper.document.text):
+                            raise ValueError(
+                                f"LLM evidence offsets exceed document {paper.document.document_id}"
+                            )
+                        # Use the source text at the validated offsets, never a paraphrase.
+                        excerpt = paper.document.text[passage_start:passage_end]
+                    else:
+                        passage_start = paper.document.text.find(excerpt)
+                        if passage_start < 0:
+                            raise ValueError(
+                                f"LLM evidence excerpt is not present in document {paper.document.document_id}"
+                            )
+                        passage_end = passage_start + len(excerpt)
                     document_id = paper.document.document_id
                 evidence.append(
                     Evidence(
@@ -1756,6 +1794,7 @@ class GrowthReport(BaseModel):
     documents: int = 0
     skipped_documents: int = 0
     fetch_errors: int = 0
+    search_errors: int = 0
     extraction_errors: int = 0
     llm_calls: int = 0
     context_nodes: int = 0
@@ -1766,6 +1805,8 @@ class GrowthReport(BaseModel):
     published_version: str | None = None
     model_version: str | None = None
     skipped_topics: list[str] = Field(default_factory=list)
+    source_events: list[dict[str, object]] = Field(default_factory=list)
+    evidence_mappings: list[dict[str, object]] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
 
 
@@ -1843,7 +1884,16 @@ class GrowthService:
                 break
 
             paper_budget = config.max_papers - report.papers
-            papers = self.search.search(topic.query, paper_budget)[:paper_budget]
+            try:
+                papers = self.search.search(topic.query, paper_budget)[:paper_budget]
+            except Exception as exc:
+                report.search_errors += 1
+                report.errors.append(
+                    f"{topic.query}: search failed: {type(exc).__name__}: {exc}"
+                )
+                report.queries += 1
+                continue
+            papers = prioritize_open_access_papers(papers)
             report.found_papers += len(papers)
             if self.document_loader is not None:
                 enriched: list[ScholarPaper] = []
@@ -1853,6 +1903,14 @@ class GrowthService:
                     except Exception as exc:
                         report.skipped_documents += 1
                         report.fetch_errors += 1
+                        report.source_events.append(
+                            {
+                                "work_id": paper.work_id,
+                                "url": paper.url,
+                                "status": "failed",
+                                "reason": str(exc),
+                            }
+                        )
                         report.errors.append(
                             f"{topic.query}: document fetch failed for {paper.work_id}: {exc}"
                         )
@@ -1860,12 +1918,30 @@ class GrowthService:
                     if document is not None and len(document.text.encode("utf-8")) > config.max_document_bytes:
                         report.skipped_documents += 1
                         report.fetch_errors += 1
+                        report.source_events.append(
+                            {
+                                "work_id": paper.work_id,
+                                "url": paper.url,
+                                "status": "failed",
+                                "reason": "document exceeds max_document_bytes",
+                            }
+                        )
                         report.errors.append(
                             f"{topic.query}: document {document.document_id} exceeds max_document_bytes"
                         )
                         continue
                     if document is not None:
                         report.documents += 1
+                        report.source_events.append(
+                            {
+                                "work_id": paper.work_id,
+                                "document_id": document.document_id,
+                                "provider": document.provider,
+                                "access_mode": document.access_mode,
+                                "content_sha256": document.content_sha256,
+                                "status": "loaded",
+                            }
+                        )
                     enriched.append(paper.model_copy(update={"document": document}))
                 papers = enriched
             report.queries += 1
@@ -1897,11 +1973,33 @@ class GrowthService:
                 )
                 continue
 
+            documents_by_id = {
+                paper.document.document_id: paper.document
+                for paper in papers
+                if paper.document is not None
+            }
             for candidate in extracted_candidates:
                 if report.candidates >= config.max_claims:
                     report.errors.append("claim budget exhausted")
                     break
                 report.candidates += 1
+                for evidence in candidate.evidence:
+                    report.evidence_mappings.append(
+                        {
+                            "candidate_id": candidate.id,
+                            "evidence_id": evidence.id,
+                            "document_id": evidence.document_id,
+                            "content_sha256": (
+                                documents_by_id[evidence.document_id].content_sha256
+                                if evidence.document_id in documents_by_id
+                                else None
+                            ),
+                            "passage_start": evidence.passage_start,
+                            "passage_end": evidence.passage_end,
+                            "stance": evidence.stance,
+                            "excerpt": evidence.excerpt,
+                        }
+                    )
                 candidate = (
                     self.repository.merge(candidate)
                     if config.dry_run

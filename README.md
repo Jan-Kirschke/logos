@@ -243,7 +243,7 @@ uv run python -m orchestrator.live_dry_run \
   --domain biology
 ```
 
-The live dry-run performs no network access unless `--enable` is supplied. Even when enabled, it stays mutation-free and never promotes unattended facts.
+The live dry-run performs no network access unless `--enable` is supplied. It prefers configured Open-Access/PMC sources, reports paywall/403/418 failures per document, and requires an exact passage match plus non-empty KG context before it can report `complete`. Even when enabled, it stays mutation-free and never promotes unattended facts.
 
 ### MCP server
 

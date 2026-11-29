@@ -16,6 +16,10 @@ Der Dokumentabruf SHALL nur explizit konfigurierte öffentliche HTTPS-Quellen ve
 - **WHEN** eine erlaubte öffentliche Quelle mit HTTP 403, 418, Timeout oder nicht unterstütztem Encoding antwortet
 - **THEN** wird die Quelle als fehlgeschlagen dokumentiert, ohne auf ihr Snippet als Beleg zurückzufallen oder den Prozess mit einem ungefangenen Fehler zu beenden
 
+#### Scenario: Zugänglicher und unzugänglicher Provider im selben Lauf
+- **WHEN** ein Lauf mindestens einen zugänglichen Open-Access-Text und daneben gesperrte oder nicht unterstützte Publisher-Links findet
+- **THEN** wird der zugängliche Text verarbeitet, die anderen Quellen werden mit Grund übersprungen und der Lauf bleibt mutationsfrei
+
 ### Requirement: Überprüfbare Belegstellen und Einschränkungen
 
 Jeder automatisch prüfbare Aussagekandidat SHALL mindestens eine zum Dokument zurückführbare Belegstelle mit Position oder eindeutigem Textausschnitt besitzen. Das System SHALL HTML/XML-Dokumente vor der Prüfung deterministisch auf ihren gespeicherten sichtbaren Text normalisieren und dessen Hash verwenden. Es SHALL die Übereinstimmung mit diesem gespeicherten Text prüfen und Polarität, Unsicherheit, Bedingungen und Zeitbezug der Aussage erhalten. Eine wörtlich vorhandene Passage SHALL nicht allein als Beweis ihrer semantischen Unterstützung gelten.
@@ -31,6 +35,10 @@ Jeder automatisch prüfbare Aussagekandidat SHALL mindestens eine zum Dokument z
 #### Scenario: Sichtbarer Text aus HTML
 - **WHEN** ein erlaubtes HTML- oder XML-Dokument Tags und wechselnden Whitespace enthält
 - **THEN** wird die gespeicherte Textversion vor Hash- und Passagenprüfung deterministisch normalisiert, ohne erfundene oder paraphrasierte Zitate zu akzeptieren
+
+#### Scenario: Paraphrasiertes Zitat
+- **WHEN** der Extraktor eine sinngemäße, aber nicht wörtlich im Dokument vorhandene Passage ausgibt
+- **THEN** wird dieser Beleg ebenfalls von der automatischen Freigabe ausgeschlossen
 
 ### Requirement: Unvertrauenswürdiger Text bleibt Daten
 

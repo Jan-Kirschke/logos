@@ -22,8 +22,10 @@ from orchestrator.knowledge_growth import (
 from orchestrator.publications import (
     PublicationFetchConfig,
     build_kg_context,
+    fetch_pmc_document,
     fetch_publication,
     isolated_support_check,
+    prioritize_open_access_papers,
     load_fixture_documents,
     load_pilot_decisions,
     validate_passage,
@@ -36,8 +38,8 @@ FIXTURES = ROOT / "benchmarks" / "publications" / "biology"
 def test_pilot_decisions_validate_document_passages_and_invalid_controls():
     decisions = load_pilot_decisions(FIXTURES)
 
-    assert len(decisions) == 3
-    assert sum(not decision.valid for decision in decisions) == 1
+    assert len(decisions) == 4
+    assert sum(not decision.valid for decision in decisions) == 2
     assert all(decision.independence_group for decision in decisions)
 
 
@@ -79,6 +81,16 @@ class _Session:
     def get(self, url, **kwargs):
         self.urls.append((url, kwargs))
         return self.response
+
+
+class _SequenceSession:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = 0
+
+    def get(self, url, **kwargs):
+        self.calls += 1
+        return self.responses.pop(0)
 
 
 def test_exact_passage_and_isolated_support_check_never_use_other_context():
@@ -136,6 +148,33 @@ def test_runtime_allowlist_extension_accepts_only_explicit_public_host(monkeypat
         session=_Session(_Response(b"plain text")),
     )
     assert result.document is not None
+
+
+def test_search_errors_become_report_errors_instead_of_tracebacks(tmp_path):
+    class Search:
+        def search(self, query, limit):
+            raise RuntimeError("HTTP 400 from search provider")
+
+    class Extractor:
+        def extract(self, *args, **kwargs):
+            raise AssertionError("failed search must not reach extraction")
+
+    service = GrowthService(
+        search=Search(),
+        extractor=Extractor(),
+        repository=CandidateRepository(tmp_path / "candidates"),
+        promoter=object(),
+        policy=PromotionPolicy(),
+        active_knowledge=lambda: KnowledgeGraph(),
+    )
+    report = service.run(
+        [GrowthTopic(query="invalid provider query", domain="biology")],
+        GrowthConfig(mode="bounded", allowed_domains={"biology"}),
+    )
+
+    assert report.search_errors == 1
+    assert report.papers == 0
+    assert "search failed" in report.errors[0]
 
 
 def test_document_fetch_errors_become_report_errors_instead_of_tracebacks(tmp_path):
@@ -242,6 +281,10 @@ def test_growth_dry_run_maps_exact_document_evidence_without_promotion(tmp_path)
     assert report.candidates == 1
     assert report.promotions == 0
     assert report.planned_promotions == 0
+    assert report.source_events[0]["access_mode"] == "open_access"
+    assert report.evidence_mappings[0]["document_id"] == document.document_id
+    assert report.evidence_mappings[0]["content_sha256"] == document.content_sha256
+    assert report.evidence_mappings[0]["stance"] == "support"
 
 
 def test_extraction_errors_become_report_errors_instead_of_tracebacks(tmp_path):
@@ -278,6 +321,43 @@ def test_extraction_errors_become_report_errors_instead_of_tracebacks(tmp_path):
     assert report.extraction_errors == 1
     assert report.fetch_errors == 0
     assert "extraction failed" in report.errors[0]
+
+
+def test_open_access_papers_are_stably_prioritized():
+    papers = [
+        ScholarPaper(work_id="publisher", title="Publisher", url="https://link.springer.com/a", snippet=""),
+        ScholarPaper(work_id="pmc", title="PMC", url="https://pmc.ncbi.nlm.nih.gov/articles/1", snippet=""),
+        ScholarPaper(work_id="europe", title="Europe PMC", url="https://europepmc.org/article/1", snippet=""),
+    ]
+
+    assert [paper.work_id for paper in prioritize_open_access_papers(papers)] == [
+        "pmc", "europe", "publisher"
+    ]
+
+
+def test_pmc_provider_uses_full_text_xml_and_rejects_challenge_pages():
+    document = fetch_pmc_document(
+        "PMC123",
+        session=_Session(
+            _Response(
+                b"<article><abstract>Open access flight text</abstract></article>",
+                headers={"Content-Type": "application/xml"},
+            )
+        ),
+    )
+    assert document.provider == "www.ebi.ac.uk"
+    assert document.access_mode == "open_access"
+    assert "Open access flight text" in document.text
+    with pytest.raises(ValueError, match="access-challenge"):
+        fetch_pmc_document(
+            "PMC123",
+            session=_Session(
+                _Response(
+                    b"<html><title>Checking your browser</title></html>",
+                    headers={"Content-Type": "text/html"},
+                )
+            ),
+        )
 
 
 def test_publication_fetch_normalizes_html_and_rejects_unsupported_encoding(monkeypatch):
@@ -317,6 +397,34 @@ def test_publication_fetch_normalizes_html_and_rejects_unsupported_encoding(monk
     )
     assert unsupported.document is None
     assert "UTF-8" in (unsupported.reason or "")
+
+
+def test_publication_fetch_retries_transient_status_but_not_access_denials(monkeypatch):
+    monkeypatch.setattr(publications, "_host_is_public", lambda host: True)
+    retried = _SequenceSession(
+        [
+            _Response(b"temporary", status_code=503),
+            _Response(b"available"),
+        ]
+    )
+    result = fetch_publication(
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC1.xml",
+        canonical_work_id="pmc:PMC1",
+        config=PublicationFetchConfig(max_retries=1),
+        session=retried,
+    )
+    assert result.document is not None
+    assert retried.calls == 2
+
+    denied = _SequenceSession([_Response(b"denied", status_code=403), _Response(b"unused")])
+    result = fetch_publication(
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC1.xml",
+        canonical_work_id="pmc:PMC1",
+        config=PublicationFetchConfig(max_retries=1),
+        session=denied,
+    )
+    assert result.document is None
+    assert denied.calls == 1
 
 
 def test_publication_fetch_is_allowlisted_and_size_bounded(monkeypatch):
@@ -384,6 +492,76 @@ def test_gpt5_extraction_uses_compatible_structured_request_form():
     assert "max_tokens" not in captured
     assert "temperature" not in captured
     assert captured["response_format"]["type"] == "json_schema"
+
+
+def test_extractor_derives_exact_source_passage_from_valid_offsets():
+    document = load_fixture_documents(FIXTURES)[1]
+    start = document.text.find("Apis mellifera workers use powered flight")
+    end = start + len("Apis mellifera workers use powered flight")
+
+    class Completions:
+        def create(self, **kwargs):
+            return type(
+                "Response",
+                (),
+                {
+                    "choices": [
+                        type(
+                            "Choice",
+                            (),
+                            {
+                                "message": type(
+                                    "Message",
+                                    (),
+                                    {
+                                        "content": json.dumps(
+                                            {
+                                                "claims": [
+                                                    {
+                                                        "subject": "honeybee",
+                                                        "predicate": "flight_ability",
+                                                        "value": True,
+                                                        "kind": "fact",
+                                                        "evidence": [
+                                                            {
+                                                                "paper_index": 0,
+                                                                "excerpt": "A paraphrase that is not exact",
+                                                                "passage_start": start,
+                                                                "passage_end": end,
+                                                                "stance": "support",
+                                                            }
+                                                        ],
+                                                    }
+                                                ]
+                                            }
+                                        )
+                                    },
+                                )()
+                            },
+                        )()
+                    ]
+                },
+            )()
+
+    client = type("Client", (), {"chat": type("Chat", (), {"completions": Completions()})()})()
+    candidates = OpenAIClaimExtractor(client=client).extract(
+        GrowthTopic(query="honey bee", domain="biology"),
+        [
+            ScholarPaper(
+                work_id="doi:10.0000/honeybee-pilot",
+                title="Honeybee",
+                url=document.source_url,
+                snippet="snippet",
+                document=document,
+            )
+        ],
+    )
+
+    evidence = candidates[0].evidence[0]
+    assert evidence.excerpt == document.text[start:end]
+    assert evidence.passage_start == start
+    assert evidence.passage_end == end
+    assert evidence.document_id == document.document_id
 
 
 def test_extractor_rejects_string_booleans_and_invalid_document_indexes():
