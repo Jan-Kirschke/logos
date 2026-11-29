@@ -9,7 +9,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from .knowledge_growth import GrowthConfig, GrowthTopic, create_growth_service
+from .knowledge_growth import GrowthConfig, GrowthTopic, ScholarPaper, create_growth_service
+from .publications import fetch_pmc_document
 
 
 class LiveDryRunResult(BaseModel):
@@ -29,6 +30,7 @@ def run_live_dry_run(
     enable: bool = False,
     max_queries: int = 10,
     max_papers: int = 20,
+    pmc_id: str | None = None,
 ) -> LiveDryRunResult:
     if not enable:
         return LiveDryRunResult(
@@ -44,6 +46,20 @@ def run_live_dry_run(
         )
     os.environ.setdefault("LOGOS_ENABLE_DOCUMENT_FETCH", "1")
     service = create_growth_service(project_root)
+    if pmc_id is not None:
+        class DirectPMCSearch:
+            def search(self, query, limit):
+                return [
+                    ScholarPaper(
+                        work_id=f"pmc:{pmc_id}",
+                        title=f"PMC {pmc_id}",
+                        url=f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmc_id}/fullTextXML",
+                        snippet="direct PMC positive-gate fixture",
+                    )
+                ]
+
+        service.search = DirectPMCSearch()
+        service.document_loader = lambda paper: fetch_pmc_document(pmc_id)
     report = service.run(
         [GrowthTopic(query=topic, domain=domain)],
         GrowthConfig(
@@ -94,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--enable", action="store_true", help="Netzwerk-Gate ausdrücklich aktivieren")
     parser.add_argument("--max-queries", type=int, default=10)
     parser.add_argument("--max-papers", type=int, default=20)
+    parser.add_argument("--pmc-id", help="direkten Open-Access-PMC-Dokumenttest verwenden")
     args = parser.parse_args(argv)
     result = run_live_dry_run(
         args.project_root,
@@ -102,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
         enable=args.enable,
         max_queries=args.max_queries,
         max_papers=args.max_papers,
+        pmc_id=args.pmc_id,
     )
     output = result.model_dump_json(indent=2)
     try:

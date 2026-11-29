@@ -22,6 +22,7 @@ from orchestrator.knowledge_growth import (
 from orchestrator.publications import (
     PublicationFetchConfig,
     build_kg_context,
+    fetch_pmc_document,
     fetch_publication,
     isolated_support_check,
     prioritize_open_access_papers,
@@ -332,6 +333,31 @@ def test_open_access_papers_are_stably_prioritized():
     assert [paper.work_id for paper in prioritize_open_access_papers(papers)] == [
         "pmc", "europe", "publisher"
     ]
+
+
+def test_pmc_provider_uses_full_text_xml_and_rejects_challenge_pages():
+    document = fetch_pmc_document(
+        "PMC123",
+        session=_Session(
+            _Response(
+                b"<article><abstract>Open access flight text</abstract></article>",
+                headers={"Content-Type": "application/xml"},
+            )
+        ),
+    )
+    assert document.provider == "www.ebi.ac.uk"
+    assert document.access_mode == "open_access"
+    assert "Open access flight text" in document.text
+    with pytest.raises(ValueError, match="access-challenge"):
+        fetch_pmc_document(
+            "PMC123",
+            session=_Session(
+                _Response(
+                    b"<html><title>Checking your browser</title></html>",
+                    headers={"Content-Type": "text/html"},
+                )
+            ),
+        )
 
 
 def test_publication_fetch_normalizes_html_and_rejects_unsupported_encoding(monkeypatch):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import re
 from html.parser import HTMLParser
 import socket
 from datetime import UTC, datetime
@@ -83,6 +84,8 @@ class PublicationFetchConfig(BaseModel):
             "journals.physiology.org",
             "ieeexplore.ieee.org",
             "www.pnas.org",
+            "www.mdpi.com",
+            "www.ebi.ac.uk",
         }
     )
     timeout_seconds: float = Field(default=15.0, gt=0.0)
@@ -328,7 +331,13 @@ def prioritize_open_access_papers(papers: list[object]) -> list[object]:
 def _provider_for_url(url: str) -> tuple[str, Literal["open_access", "publisher"]]:
     host = urlparse(url).hostname or "unknown"
     host = host.casefold().rstrip(".")
-    if host in {"pmc.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "europepmc.org"}:
+    if host in {
+        "pmc.ncbi.nlm.nih.gov",
+        "www.ncbi.nlm.nih.gov",
+        "europepmc.org",
+        "www.mdpi.com",
+        "www.ebi.ac.uk",
+    }:
         return host, "open_access"
     return host, "publisher"
 
@@ -371,6 +380,19 @@ class _VisibleTextParser(HTMLParser):
     def handle_data(self, data: str) -> None:
         if not self._hidden:
             self.parts.append(data)
+
+
+def _looks_like_access_challenge(text: str) -> bool:
+    sample = text.casefold()[:5000]
+    markers = (
+        "checking your browser",
+        "recaptcha",
+        "captcha",
+        "access denied",
+        "enable javascript and cookies",
+        "just a moment",
+    )
+    return any(marker in sample for marker in markers)
 
 
 def _decode_publication_text(body: bytes, content_type: str) -> str:
@@ -446,6 +468,8 @@ def fetch_publication(
             )
         except UnicodeDecodeError:
             return DocumentFetchResult(reason="publication content is not supported UTF-8 text")
+        if _looks_like_access_challenge(text):
+            return DocumentFetchResult(reason="publication appears to be an access-challenge page")
         provider, access_mode = _provider_for_url(current)
         return DocumentFetchResult(
             document=PublicationDocument(
@@ -459,6 +483,27 @@ def fetch_publication(
             )
         )
     return DocumentFetchResult(reason="redirect limit reached")
+
+
+def fetch_pmc_document(
+    pmc_id: str,
+    *,
+    config: PublicationFetchConfig | None = None,
+    session=None,
+) -> PublicationDocument:
+    """Fetch a PMC full-text XML document through Europe PMC's public endpoint."""
+    if not re.fullmatch(r"PMC[1-9][0-9]*", pmc_id):
+        raise ValueError(f"invalid PMC identifier: {pmc_id}")
+    result = fetch_publication(
+        f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmc_id}/fullTextXML",
+        canonical_work_id=f"pmc:{pmc_id}",
+        text_type="jats_xml",
+        config=config,
+        session=session,
+    )
+    if result.document is None:
+        raise ValueError(result.reason or "PMC document unavailable")
+    return result.document
 
 
 def load_pilot_decisions(fixture_dir: Path) -> list[PilotDecisionFixture]:

@@ -1541,8 +1541,14 @@ class OpenAIClaimExtractor:
                 predicate = resolved_predicate or re.sub(
                     r"[^a-z0-9]+", "_", predicate.casefold()
                 ).strip("_")
-                if not subject or not predicate:
-                    raise ValueError("LLM identity could not be represented as a candidate")
+                if (
+                    not subject
+                    or not predicate
+                    or not re.fullmatch(r"[a-z][a-z0-9_]*", subject)
+                    or not re.fullmatch(r"[a-z][a-z0-9_]*", predicate)
+                ):
+                    # Keep malformed identity proposals out without discarding valid claims.
+                    continue
             claim = KnowledgeClaim(
                 subject=subject,
                 predicate=predicate,
