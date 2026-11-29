@@ -1431,6 +1431,7 @@ def test_growth_cli_exposes_modes_budgets_and_dry_run(capsys):
     help_text = capsys.readouterr().out
     assert "--mode {bounded,open}" in help_text
     assert "--dry-run" in help_text
+    assert "--reward-preview" in help_text
     assert "--max-queries" in help_text
     assert "--max-papers" in help_text
     assert "--max-promotions" in help_text

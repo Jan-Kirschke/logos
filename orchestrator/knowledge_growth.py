@@ -28,6 +28,7 @@ from pydantic import (
 
 from m3.loader import load_kg
 from m3.reputation import SourceEvaluator
+from .incentives import ContributionEvent, RewardLedger, RewardPolicy
 from .publications import PublicationDocument, prioritize_open_access_papers
 from m3.schema import (
     Assertion,
@@ -1804,6 +1805,9 @@ class GrowthReport(BaseModel):
     source_version: str | None = None
     published_version: str | None = None
     model_version: str | None = None
+    reward_previews: list[dict[str, object]] = Field(default_factory=list)
+    reward_event_ids: list[str] = Field(default_factory=list)
+    reward_settlements: list[dict[str, object]] = Field(default_factory=list)
     skipped_topics: list[str] = Field(default_factory=list)
     source_events: list[dict[str, object]] = Field(default_factory=list)
     evidence_mappings: list[dict[str, object]] = Field(default_factory=list)
@@ -1845,6 +1849,9 @@ class GrowthService:
         document_loader: Callable[[ScholarPaper], PublicationDocument | None] | None = None,
         context_provider: Callable[[GrowthTopic], list[dict[str, object]]] | None = None,
         version_provider: Callable[[], str | None] | None = None,
+        reward_ledger: RewardLedger | None = None,
+        reward_policy: RewardPolicy | None = None,
+        contributor_id: str = "system",
     ) -> None:
         self.search = search
         self.extractor = extractor
@@ -1855,6 +1862,9 @@ class GrowthService:
         self.document_loader = document_loader
         self.context_provider = context_provider
         self.version_provider = version_provider
+        self.reward_ledger = reward_ledger
+        self.reward_policy = reward_policy or RewardPolicy()
+        self.contributor_id = contributor_id
 
     def _extract(
         self,
@@ -2030,6 +2040,56 @@ class GrowthService:
                 if not config.dry_run and candidate.status != "pending":
                     self.repository.save(candidate)
 
+                if self.reward_ledger is not None and candidate.evidence:
+                    try:
+                        event = ContributionEvent(
+                            contributor_id=self.contributor_id,
+                            candidate_id=candidate.id,
+                            evidence_ids=[item.id for item in candidate.evidence],
+                            independence_keys=sorted(
+                                {
+                                    item.verified_metadata.canonical_work_id
+                                    for item in candidate.evidence
+                                    if item.verified_metadata is not None
+                                }
+                            ),
+                            assertion_ids=[candidate.claim.assertion.id],
+                            source_version=report.source_version,
+                            synthetic=any(
+                                item.verified_metadata is None
+                                or item.verified_metadata.verification_ref.startswith("fixture:")
+                                for item in candidate.evidence
+                            ),
+                        )
+                        scores = [
+                            score
+                            for item in candidate.evidence
+                            if (score := item.score_at(report.evaluated_at)) is not None
+                        ]
+                        settlement = self.reward_policy.evaluate(
+                            event,
+                            promoted=candidate.status == "promoted",
+                            novel=decision.action == "promote",
+                            source_quality=max(scores, default=0.0),
+                            independent=len(event.independence_keys) >= 2,
+                            conflict_resolved=decision.action == "conflict",
+                        )
+                        if config.dry_run:
+                            report.reward_previews.append(
+                                settlement.model_dump(mode="json")
+                            )
+                        else:
+                            self.reward_ledger.submit(event)
+                            self.reward_ledger.settle(settlement)
+                            report.reward_event_ids.append(event.id)
+                            report.reward_settlements.append(
+                                settlement.model_dump(mode="json")
+                            )
+                    except Exception as exc:
+                        report.errors.append(
+                            f"{topic.query}: reward evaluation failed: {type(exc).__name__}: {exc}"
+                        )
+
         if self.version_provider is not None:
             report.published_version = self.version_provider()
         return report
@@ -2109,6 +2169,11 @@ def _argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-context-nodes", type=int, default=None)
     parser.add_argument("--max-context-chars", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true", default=None)
+    parser.add_argument(
+        "--reward-preview",
+        action="store_true",
+        help="Reward-Faktoren mutationsfrei berechnen",
+    )
     return parser
 
 
@@ -2159,6 +2224,9 @@ def main(argv: list[str] | None = None) -> int:
         ),
         active_knowledge=lambda: load_kg(project_root),
         version_provider=lambda: published_version(project_root),
+        reward_ledger=(
+            RewardLedger(project_root / "incentives") if args.reward_preview else None
+        ),
     )
     topics = [GrowthTopic(query=query, domain=args.domain) for query in args.topic]
     report = service.run(topics, config)

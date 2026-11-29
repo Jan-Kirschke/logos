@@ -245,6 +245,22 @@ uv run python -m orchestrator.live_dry_run \
 
 The live dry-run performs no network access unless `--enable` is supplied. It prefers configured Open-Access/PMC sources, reports paywall/403/418 failures per document, and requires an exact passage match plus non-empty KG context before it can report `complete`. Even when enabled, it stays mutation-free and never promotes unattended facts.
 
+### Knowledge incentives
+
+The incentive ledger is a local research metric, not a truth oracle, currency or payment system. It can preview explainable rewards without mutating the KG:
+
+```bash
+uv run python -m orchestrator.knowledge_growth \
+  --topic "honey bee powered flight" \
+  --domain biology \
+  --dry-run \
+  --reward-preview
+
+uv run python -m orchestrator.incentive_pilot
+```
+
+Rewards are blocked for duplicate, synthetic, unresolved or withdrawn evidence. Truth status and promotion policy always remain authoritative.
+
 ### MCP server
 
 Start the read-focused MCP server over stdio:

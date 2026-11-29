@@ -918,6 +918,21 @@ uv run python -m orchestrator.live_dry_run \
 
 `not_run` und `pending_access` sind erwartete Zustände ohne Live-Zugang. `blocked` bedeutet, dass mindestens ein Abruf-, Modell- oder Belegfehler vorlag; es wurden keine Kandidaten, Quellen, Indizes oder Promotions geschrieben. Der Gate bevorzugt Open-Access-/PMC-Eingänge; nur exakte Passagen aus der gespeicherten Dokumentversion werden als Beleg akzeptiert. HTTP-403/418, nicht verfügbare Modelle und erfundene/paraphrasierte Zitate bleiben sichtbare Gate-Fehler.
 
+### 4.6 Incentive-Ledger
+
+Der Incentive-Ledger ist eine interne Forschungsmetrik neben dem KG. Er bewertet Neuheit, Quellenqualität, Unabhängigkeit, Konfliktlösung, Wiederverwendung und Stabilität. Rewards ändern niemals `truth_status`, Promotion-Gates oder Review-Entscheidungen und sind weder Geld noch Token.
+
+```bash
+uv run python -m orchestrator.knowledge_growth \
+  --topic "honey bee powered flight" \
+  --domain biology \
+  --dry-run \
+  --reward-preview
+uv run python -m orchestrator.incentive_pilot
+```
+
+Dubletten, synthetische Quellen, Selbstreferenzen, ungeprüfte Kandidaten und zurückgezogene Evidenz werden gehalten oder zurückgenommen. Öffentliche Identitäten und Salden werden nicht berichtet; der Offline-Pilot verwendet anonymisierte Beitragende.
+
 ---
 
 ## 5. Glossar

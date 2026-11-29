@@ -9,6 +9,7 @@ from pathlib import Path
 
 from m3.loader import load_kg
 from .agent import InvestigativeAgent
+from .incentives import RewardLedger
 from .knowledge_growth import CandidateRepository
 
 COLOR_RESET = "\033[0m"
@@ -39,6 +40,9 @@ def select_research_targets(project_root: Path, *, limit: int = 10) -> list[dict
     """Select finite, explainable entity/property work not attempted before."""
     kg = load_kg(project_root)
     repository = CandidateRepository(project_root / "candidates")
+    reward_tasks = {
+        task.key: task.priority for task in RewardLedger(project_root / "incentives").research_tasks()
+    }
     attempted = repository.research_attempt_keys()
     targets: list[dict[str, str]] = []
     open_candidates: list[tuple[str, str]] = []
@@ -57,6 +61,13 @@ def select_research_targets(project_root: Path, *, limit: int = 10) -> list[dict
         for entity_id in sorted(kg.entities)
         for property_id in sorted(kg.properties)
     )
+    pairs.sort(
+        key=lambda pair: (
+            -reward_tasks.get(f"{pair[0]}\x1f{pair[1]}", 0.0),
+            pair[0],
+            pair[1],
+        )
+    )
     for entity_id, property_id in pairs:
         key = f"{entity_id}\x1f{property_id}"
         if key in attempted:
@@ -66,7 +77,13 @@ def select_research_targets(project_root: Path, *, limit: int = 10) -> list[dict
                 "entity": entity_id,
                 "predicate": property_id,
                 "query": f'"{entity_id}" "{property_id}"',
-                "reason": "open candidate" if (entity_id, property_id) in open_candidates else "untried KG pair",
+                "reason": (
+                    "incentive task"
+                    if key in reward_tasks
+                    else "open candidate"
+                    if (entity_id, property_id) in open_candidates
+                    else "untried KG pair"
+                ),
             }
         )
         if len(targets) >= limit:
