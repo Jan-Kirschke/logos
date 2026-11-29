@@ -48,6 +48,10 @@ Jeder automatisch prüfbare Aussagekandidat SHALL mindestens eine zum gespeicher
 - **WHEN** der Extraktor eine sinngemäße, aber nicht wörtlich im Dokument vorhandene Passage ausgibt
 - **THEN** wird dieser Beleg ebenfalls von der automatischen Freigabe ausgeschlossen
 
+#### Scenario: Sichtbarer Text aus HTML
+- **WHEN** ein erlaubtes HTML- oder XML-Dokument Tags und wechselnden Whitespace enthält
+- **THEN** wird die gespeicherte Textversion vor Hash- und Passagenprüfung deterministisch normalisiert, ohne erfundene oder paraphrasierte Zitate zu akzeptieren
+
 #### Scenario: Eingeschränkte oder negative Aussage
 - **WHEN** die Belegstelle nur eine vermutete, bedingte oder widerlegte Beziehung beschreibt
 - **THEN** wird daraus keine uneingeschränkt bestätigte positive Beziehung
