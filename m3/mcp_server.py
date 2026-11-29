@@ -109,6 +109,24 @@ def query_assertions(
 
 @mcp.tool(
     description=(
+        "Read a stored Context Workspace snapshot by context ID and SHA-256 fingerprint. "
+        "Returns premise statuses, source references, counterevidence and open gaps; "
+        "does not return document passages or credentials."
+    )
+)
+def context_workspace_report(context_id: str, fingerprint: str) -> dict:
+    from orchestrator.context_workspace import (
+        WorkspaceStore,
+        context_report,
+        default_workspace_dir,
+    )
+
+    workspace = WorkspaceStore(default_workspace_dir()).load(context_id, fingerprint)
+    return context_report(workspace, fingerprint=fingerprint)
+
+
+@mcp.tool(
+    description=(
         "Run a READ-ONLY Cypher query against the KuzuDB graph. Schema: "
         "node tables Concept(id, label, description), Entity(id, labels, "
         "description), Property(id, label, description), DefeasibleRule"

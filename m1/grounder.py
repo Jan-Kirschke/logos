@@ -490,6 +490,7 @@ class Grounder:
         *,
         grounding_context: GroundingContextItem | Iterable[GroundingContextItem] | None = None,
         graph_context: GroundingContextItem | Iterable[GroundingContextItem] | None = None,
+        context_workspace: object | None = None,
     ) -> GroundedTerm:
         """Ground ``surface`` with optional same-statement graph context.
 
@@ -507,6 +508,8 @@ class Grounder:
 
         s = surface.strip()
         context_items = self._context_items(context, grounding_context, graph_context)
+        if context_workspace is not None:
+            context_items.extend(getattr(context_workspace, "entity_ids", ()))
         has_context = bool(self._context_nodes(context_items))
 
         exact = self._exact_candidates(s, config)

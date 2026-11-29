@@ -283,6 +283,7 @@ def query_assertions(
     conditions: list[dict | AssertionCondition] | None = None,
     known_at: str | datetime | None = None,
     valid_at: dict | DatePoint | None = None,
+    context_id: str | None = None,
 ) -> dict:
     """Run a direct assertion query with explicit scope and evidence provenance."""
     try:
@@ -310,6 +311,7 @@ def query_assertions(
             conditions=parsed_conditions,
             known_at=known_at,
             valid_at=date_point,
+            context_id=context_id,
         )
         return result.model_dump(mode="json")
     except (TypeError, ValueError, ValidationError) as exc:

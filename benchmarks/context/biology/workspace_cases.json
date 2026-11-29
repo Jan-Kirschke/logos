@@ -1,0 +1,75 @@
+{
+  "cases": [
+    {
+      "name": "simple",
+      "description": "Einfache, direkt belegte Biologiefrage.",
+      "question": "Kann die Honigbiene fliegen?",
+      "scope": {},
+      "queries": [{"subject": "honeybee", "predicate": "can_fly"}],
+      "assertions": [
+        {"subject": "honeybee", "predicate": "can_fly", "polarity": "positive"}
+      ],
+      "expected_analysis_status": "complete",
+      "expected_premise_statuses": ["confirmed"],
+      "expected_gap_count": 0
+    },
+    {
+      "name": "multiple_premises",
+      "description": "Mehrprämissenfrage mit einer unbelegten Prämisse.",
+      "question": "Kann die Honigbiene fliegen und hat sie Flügel?",
+      "scope": {},
+      "queries": [
+        {"subject": "honeybee", "predicate": "can_fly"},
+        {"subject": "honeybee", "predicate": "has_wings"}
+      ],
+      "assertions": [
+        {"subject": "honeybee", "predicate": "can_fly", "polarity": "positive"}
+      ],
+      "expected_analysis_status": "incomplete",
+      "expected_premise_statuses": ["confirmed", "unknown"],
+      "expected_gap_count": 1
+    },
+    {
+      "name": "time_and_location_conflict",
+      "description": "Gegensätzliche Aussagen in verschiedenen Regionen; die angefragte Region muss isoliert bleiben.",
+      "question": "Konnte die Honigbiene 2020 in Region A fliegen?",
+      "scope": {
+        "location": "region_a",
+        "valid_at": {"value": "2020-06-01", "precision": "day"}
+      },
+      "queries": [{"subject": "honeybee", "predicate": "can_fly"}],
+      "assertions": [
+        {
+          "subject": "honeybee",
+          "predicate": "can_fly",
+          "polarity": "positive",
+          "location": "region_a",
+          "valid_from": "2020-01-01",
+          "valid_to": "2021-01-01"
+        },
+        {
+          "subject": "honeybee",
+          "predicate": "can_fly",
+          "polarity": "negative",
+          "location": "region_b",
+          "valid_from": "2020-01-01",
+          "valid_to": "2021-01-01"
+        }
+      ],
+      "expected_analysis_status": "complete",
+      "expected_premise_statuses": ["confirmed"],
+      "expected_gap_count": 0
+    },
+    {
+      "name": "missing_premise",
+      "description": "Eine absichtlich fehlende Prämisse bleibt unbekannt.",
+      "question": "Hat die Honigbiene Flügel?",
+      "scope": {},
+      "queries": [{"subject": "honeybee", "predicate": "has_wings"}],
+      "assertions": [],
+      "expected_analysis_status": "incomplete",
+      "expected_premise_statuses": ["unknown"],
+      "expected_gap_count": 1
+    }
+  ]
+}

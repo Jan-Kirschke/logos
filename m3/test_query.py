@@ -79,6 +79,19 @@ def test_direct_query_distinguishes_four_truth_states_without_closed_world_negat
         assert result.holds is expected_holds
 
 
+def test_context_id_is_optional_and_round_trips_in_structured_query():
+    kg = _kg([_flight()])
+
+    legacy = query_assertions(kg, subject="bee", predicate="flight_ability")
+    contextual = query_assertions(
+        kg, subject="bee", predicate="flight_ability", context_id="ctx_123"
+    )
+
+    assert legacy.context_id is None
+    assert contextual.context_id == "ctx_123"
+    assert contextual.model_dump(mode="json")["context_id"] == "ctx_123"
+
+
 def test_query_filters_by_typed_object_and_returns_source_provenance():
     assertion = Assertion(
         subject="bee",

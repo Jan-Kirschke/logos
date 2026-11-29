@@ -13,6 +13,7 @@ from m1.grounder import Grounder, GrounderConfig, default_grounder
 from m3 import tools as kg_tools
 from m3.loader import load_kg
 
+from .context_workspace import ContextWorkspace
 from .question import parse_question
 from .trace import Answer, Trace, TraceEvent, Verdict
 
@@ -34,7 +35,8 @@ def _trained_lnn():
     """Train (and cache) the LNN. Returns None if the `lnn` extra is absent."""
     global _LNN_AVAILABLE
     try:
-        from lnn.train import TrainingUnavailable, train as train_lnn
+        from lnn.train import TrainingUnavailable
+        from lnn.train import train as train_lnn
     except ImportError:
         _LNN_AVAILABLE = False
         return None
@@ -143,13 +145,31 @@ class Orchestrator:
         conditions: list[dict] | None = None,
         known_at: str | None = None,
         valid_at: dict | None = None,
+        context_id: str | None = None,
+        context_workspace: ContextWorkspace | None = None,
     ) -> Answer:
         """Beantwortet eine Frage ohne autonome Recherche oder KG-Änderungen.
 
         investigate=True fordert ausdrücklich Recherche an. Während der
         Umstellung entstehen dabei nur ungeprüfte Vorschläge, keine Fakten.
         """
-        trace = Trace(question=question)
+        if context_workspace is not None:
+            if context_id is not None and context_id != context_workspace.id:
+                raise ValueError("context_id does not match context_workspace")
+            context_id = context_workspace.id
+        trace = Trace(
+            question=question,
+            context_id=context_id,
+            workspace_status=context_workspace.status if context_workspace else None,
+            premise_statuses=(
+                [{"premise_id": item.id, "status": item.status} for item in context_workspace.premises]
+                if context_workspace else None
+            ),
+            open_gaps=(
+                [{"gap_id": item.id, "reason": item.reason} for item in context_workspace.gaps]
+                if context_workspace else None
+            ),
+        )
 
         t0 = time.perf_counter()
         lir_node = parse_to_lir(question)
@@ -215,13 +235,25 @@ class Orchestrator:
         )
 
         t0 = time.perf_counter()
-        ent_term = self._grounder.ground(
-            parsed.entity_surface, GrounderConfig(node_type_filter="entity")
-        )
-        pred_term = self._grounder.ground(
-            parsed.predicate_surface,
-            context=[ent_term],
-        )
+        if context_workspace is None:
+            ent_term = self._grounder.ground(
+                parsed.entity_surface, GrounderConfig(node_type_filter="entity")
+            )
+            pred_term = self._grounder.ground(
+                parsed.predicate_surface,
+                context=[ent_term],
+            )
+        else:
+            ent_term = self._grounder.ground(
+                parsed.entity_surface,
+                GrounderConfig(node_type_filter="entity"),
+                context_workspace=context_workspace,
+            )
+            pred_term = self._grounder.ground(
+                parsed.predicate_surface,
+                context=[ent_term],
+                context_workspace=context_workspace,
+            )
         elapsed = (time.perf_counter() - t0) * 1000
 
         ground_detail = {
@@ -278,7 +310,7 @@ class Orchestrator:
             else asp_predicate if asp_predicate in self._kg.properties else None
         )
         direct_requested = structured_query or any(
-            value is not None for value in (object_value, conditions, known_at, valid_at)
+            value is not None for value in (object_value, conditions, known_at, valid_at, context_id)
         )
         t0 = time.perf_counter()
         direct_result = None
@@ -290,6 +322,7 @@ class Orchestrator:
                 conditions=conditions,
                 known_at=known_at,
                 valid_at=valid_at,
+                context_id=context_id,
             )
         if direct_requested:
             clingo_result = (
@@ -427,6 +460,10 @@ class Orchestrator:
             lnn_uncertainty=sigma,
             flag=flag,
             human_answer=human,
+            context_id=context_id,
+            workspace_status=trace.workspace_status,
+            premise_statuses=trace.premise_statuses,
+            open_gaps=trace.open_gaps,
         )
 
         if investigate and not self.is_investigating:
@@ -459,6 +496,10 @@ class Orchestrator:
             parsed_entity=ent_term.symbol_id,
             verdict=verdict,
             trace=trace,
+            context_id=context_id,
+            workspace_status=trace.workspace_status,
+            premise_statuses=trace.premise_statuses,
+            open_gaps=trace.open_gaps,
         )
 
     def _asp_predicate_for(self, symbol_id: str | None) -> str | None:
@@ -492,6 +533,10 @@ class Orchestrator:
             lnn_uncertainty=None,
             flag="uncertain",
             human_answer=f"I cannot evaluate that query: {reason}.",
+            context_id=trace.context_id,
+            workspace_status=trace.workspace_status,
+            premise_statuses=trace.premise_statuses,
+            open_gaps=trace.open_gaps,
         )
         return Answer(
             question=question,
@@ -499,6 +544,10 @@ class Orchestrator:
             parsed_entity=entity_id,
             verdict=verdict,
             trace=trace,
+            context_id=trace.context_id,
+            workspace_status=trace.workspace_status,
+            premise_statuses=trace.premise_statuses,
+            open_gaps=trace.open_gaps,
         )
 
     def _ungrounded_answer(
@@ -519,6 +568,10 @@ class Orchestrator:
             lnn_uncertainty=None,
             flag="ungrounded",
             human_answer=f"I cannot answer that: {reason}.",
+            context_id=trace.context_id,
+            workspace_status=trace.workspace_status,
+            premise_statuses=trace.premise_statuses,
+            open_gaps=trace.open_gaps,
         )
         return Answer(
             question=question,
@@ -526,6 +579,10 @@ class Orchestrator:
             parsed_entity=entity_id,
             verdict=verdict,
             trace=trace,
+            context_id=trace.context_id,
+            workspace_status=trace.workspace_status,
+            premise_statuses=trace.premise_statuses,
+            open_gaps=trace.open_gaps,
         )
 
     def _format_human_answer(
@@ -561,6 +618,8 @@ def ask(
     conditions: list[dict] | None = None,
     known_at: str | None = None,
     valid_at: dict | None = None,
+    context_id: str | None = None,
+    context_workspace: ContextWorkspace | None = None,
 ) -> Answer:
     """Standardantwort; strukturierte Zeit-/Kontextabfragen bleiben explizit."""
     return _default_orchestrator().ask(
@@ -572,6 +631,8 @@ def ask(
         conditions=conditions,
         known_at=known_at,
         valid_at=valid_at,
+        context_id=context_id,
+        context_workspace=context_workspace,
     )
 
 

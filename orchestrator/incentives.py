@@ -11,7 +11,6 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
-
 RewardStatus = Literal["preview", "eligible", "settled", "held", "reversed"]
 
 
@@ -45,6 +44,8 @@ class ContributionEvent(BaseModel):
     assertion_ids: list[str] = Field(default_factory=list)
     source_version: str | None = None
     result_version: str | None = None
+    context_id: str | None = None
+    context_gap_ids: list[str] = Field(default_factory=list)
     origin: Literal["research", "review", "import", "migration", "system"] = "research"
     agent_id: str | None = None
     synthetic: StrictBool = False
@@ -70,6 +71,10 @@ class ContributionEvent(BaseModel):
             raise ValueError("evidence_ids must be unique")
         if len(self.independence_keys) != len(set(self.independence_keys)):
             raise ValueError("independence_keys must be unique")
+        if len(self.context_gap_ids) != len(set(self.context_gap_ids)):
+            raise ValueError("context_gap_ids must be unique")
+        if self.context_gap_ids and self.context_id is None:
+            raise ValueError("context gaps require a context_id")
         if self.agent_id is not None and self.agent_id == self.contributor_id:
             raise ValueError("contributor and agent must not self-reward each other")
         identity = {
@@ -152,7 +157,7 @@ class RewardSettlement(BaseModel):
         if self.status != "settled" and self.settled_at is not None:
             raise ValueError("only settled rewards may have settled_at")
         expected = "settlement_" + hashlib.sha256(
-            f"{self.event_id}\x1f{self.policy_version}".encode("utf-8")
+            f"{self.event_id}\x1f{self.policy_version}".encode()
         ).hexdigest()[:24]
         if self.id and self.id != expected:
             raise ValueError("RewardSettlement.id does not match event and policy")
@@ -296,11 +301,41 @@ class RewardLedger:
         self._write(self.tasks_path, tasks)
         return task
 
-    def submit(self, event: ContributionEvent) -> ContributionEvent:
+    def submit(
+        self, event: ContributionEvent, *, context_workspace: object | None = None
+    ) -> ContributionEvent:
+        if context_workspace is not None:
+            context_id = getattr(context_workspace, "id", None)
+            if not isinstance(context_id, str) or not context_id:
+                raise ValueError("context workspace requires an id")
+            if event.context_id is not None and event.context_id != context_id:
+                raise ValueError("contribution context_id does not match the workspace")
+            event = ContributionEvent.model_validate({
+                **event.model_dump(mode="python"),
+                "context_id": context_id,
+                "context_gap_ids": [gap.id for gap in context_workspace.gaps],
+            })
         events = self.events()
-        for existing in events:
+        for index, existing in enumerate(events):
             if existing.id == event.id:
-                return existing
+                if existing.context_id is not None and event.context_id not in {
+                    None, existing.context_id
+                }:
+                    raise ValueError("contribution is already linked to another context")
+                if event.context_id is None:
+                    return existing
+                if existing.context_id == event.context_id and set(event.context_gap_ids) <= set(
+                    existing.context_gap_ids
+                ):
+                    return existing
+                linked = ContributionEvent.model_validate({
+                    **existing.model_dump(mode="python"),
+                    "context_id": event.context_id,
+                    "context_gap_ids": sorted(set(existing.context_gap_ids) | set(event.context_gap_ids)),
+                })
+                events[index] = linked
+                self._write(self.events_path, events)
+                return linked
             if existing.dedupe_key == event.dedupe_key:
                 raise ValueError("duplicate contribution for candidate and evidence")
         events.append(event)

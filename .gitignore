@@ -12,6 +12,7 @@ venv/
 *.lance/
 build/
 dist/
+context_workspaces/
 
 # IDE
 .vscode/

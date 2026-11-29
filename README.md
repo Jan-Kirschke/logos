@@ -204,6 +204,20 @@ uv run python -m orchestrator.knowledge_growth \
 
 Normal questions do not mutate the graph. Explicit research uses the same candidate, evidence, conflict and publication path as the growth service.
 
+### Context Workspaces
+
+Ein Context Workspace bündelt die begrenzte Sicht einer komplexen Frage: Prämissen, Quellenreferenzen, Gegenbelege, Zeit-/Ort-Scope und offene Lücken. Vorläufige Kandidaten und Ableitungen bleiben vom global veröffentlichten KG getrennt. Unbekannt bedeutet nicht widerlegt; Rewards ändern keine Wahrheits- oder Promotion-Gates.
+
+Orts-Scope verwendet eine gegroundete Entity-ID und die explizite KG-Relation `located_in`. Snapshots unter `context_workspaces/` sind lokal und vom KG getrennt. Der Bericht gibt Quellen-IDs und Status aus, keine Dokumentpassagen oder Zugangsdaten:
+
+```bash
+uv run python -m orchestrator.context_workspace --help
+uv run python -m orchestrator.context_workspace report <context-id> <sha256-fingerprint>
+uv run python -m orchestrator.context_workspace_pilot
+```
+
+Die Analyse ist keine vollständige Kausalitäts- oder Vollständigkeitsgarantie. Sie verwendet begrenzte KG-Nachbarschaften; fehlende Fakten und unklare Gültigkeit bleiben sichtbar unbekannt.
+
 ### Wikidata seed
 
 The seed is frozen, bounded and checksum-verified. Preview is the default:
@@ -237,6 +251,7 @@ uv run python -m m3.publisher --project-root . --recover
 
 ```bash
 uv run python -m orchestrator.pilot
+uv run python -m orchestrator.context_workspace_pilot
 uv run python -m orchestrator.live_dry_run \
   --project-root . \
   --topic "honey bee powered flight" \
@@ -283,7 +298,7 @@ A minimal Claude Code configuration is available in [.mcp.json.example](.mcp.jso
 }
 ```
 
-Available tools include `search_kg`, `get_node`, `list_concepts`, `list_rules`, `query`, `query_assertions` and read-only `query_cypher`.
+Available tools include `search_kg`, `get_node`, `list_concepts`, `list_rules`, `query`, `query_assertions`, `context_workspace_report` and read-only `query_cypher`. The workspace report requires a context ID and snapshot fingerprint.
 
 ## Configuration and optional services
 

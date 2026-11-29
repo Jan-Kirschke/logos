@@ -31,6 +31,7 @@ hier ist der **operative Code-Begleiter**.
     - 2.5.11 [Curiosity Loop](#2511-curiosity-loop-orchestratorcuriosity_looppy)
     - 2.5.12 [Source Trust Score](#2512-source-trust-score-m3smoketest_milestone1py)
     - 2.5.13 [Neue Agent-Commands](#2513-neue-agent-commands)
+    - 2.5.15 [Context Workspace](#251515-context-workspace-orchestratorcontext_workspacepy)
 3. [Entwicklungs-Guide](#3-entwicklungs-guide)
 4. [Architektur-Entscheidungen (warum so?)](#4-architektur-entscheidungen-warum-so)
 5. [Glossar](#5-glossar)
@@ -701,10 +702,30 @@ Testet:
 | `uv run python -m orchestrator.smoketest_v3` | Testet ScholarCrawler Bootstrap |
 | `uv run python -m orchestrator.curiosity_loop` | Autonome Exploration starten |
 | `uv run python -m orchestrator.knowledge_growth --topic "..." --domain biology --dry-run` | Scholar-Wachstum mutationsfrei prüfen |
+| `uv run python -m orchestrator.context_workspace --help` | Workspace-Snapshot als JSON-Bericht ausgeben |
+| `uv run python -m orchestrator.context_workspace_pilot` | Offline-Snapshot-/Replay-Pilot prüfen |
 | `RUN_LIVE_SCHOLAR=1 uv run pytest -q orchestrator/test_live_scholar.py` | Opt-in Live-Test mit echten Scholar-/OpenAI-Anfragen |
 | `uv run python -m lnn.smoketest_parser` | Testet LIR Parser (LLM + Fallback) |
 | `uv run python -m lnn.train_siamese` | Trainiert Siamese Logic Embeddings |
 | `uv run python -m m3.smoketest_milestone1` | Testet STS + Versioning |
+
+### 2.5.15 Context Workspace (`orchestrator/context_workspace.py`)
+
+Ein Context Workspace ist ein begrenzter Analyse-Snapshot, getrennt vom veröffentlichten KG. `ContextWorkspace` speichert stabile IDs, KG-Fingerprint, Prämissen, Quellenreferenzen, Gegenbelege, offene Lücken und Scope. `analysis_status` (`complete`, `incomplete`, `conflicted`, `blocked`) beschreibt die Analyse; `status` (`open`, `answered`, `blocked`, `archived`) beschreibt ihren Lebenszyklus. `unknown` bleibt unbekannt und ist keine Negation.
+
+`build_context_workspace(kg, question, queries, ...)` ergänzt höchstens `max_assertions` deterministisch ausgewählte direkte und benachbarte Aussagen. `known_at` und `valid_at` werden über die bestehende KG-Abfragesicht angewandt. Ortsangaben sind gegroundete Entity-IDs und werden über die Entity-Relation `located_in` als Bedingung ausgewertet. Fehlt die Relation oder Entity, schlägt der Aufbau geschlossen fehl. Alle Prämissen eines Workspace müssen denselben Wissens- und Gültigkeitszeitpunkt verwenden.
+
+`WorkspaceStore` schreibt unveränderliche JSON-Snapshots unter `context_workspaces/`; der Fingerprint identifiziert den vollständigen Snapshot. `save(..., dry_run=True)` berechnet Ziel und Fingerprint ohne Dateischreibvorgang. Vorläufige Kandidaten, Ableitungen und Gegenbelege haben keinen globalen Assertion-Verweis. Ein Workspace verändert den KG nur über den bestehenden Review-/Promotion-/Publisher-Pfad. Python-Aufrufer verwenden `WorkspaceStore(default_workspace_dir()).save(workspace)` und übergeben den zurückgegebenen Fingerprint an den Report-Befehl.
+
+```bash
+uv run python -m orchestrator.context_workspace --help
+uv run python -m orchestrator.context_workspace report <context-id> <sha256-fingerprint>
+uv run python -m orchestrator.context_workspace_pilot
+```
+
+Der CLI-/MCP-Bericht enthält Prämissenstatus, Quellen-IDs, Gegenbelege und Lücken, aber keine Dokumentpassagen oder Zugangsdaten. MCP-Tool: `context_workspace_report(context_id, fingerprint)`.
+
+**Grenzen:** Die Nachbarschaftsanalyse ist begrenzt und deterministisch, kein vollständiger Kausalitäts- oder Theorembeweis. Ein vollständiger Workspace-Status beweist weder kausale Vollständigkeit noch, dass das KG alle relevanten Fakten enthält. Fehlende Kanten bleiben unbekannt. Gültigkeitsintervalle mit unsicherer Präzision und Aussagen ohne passende Ortsbedingung werden nicht als passende kontextuelle Bestätigung verwendet. Das `located_in`-Modell verlangt einen expliziten KG-Ortsbezug; es löst keine Geokodierung oder Orts-Hierarchie auf.
 
 ---
 
@@ -902,7 +923,7 @@ Der Wikidata-Seed ist begrenzt und eingefroren; die Vorschau ist mutationsfrei. 
 
 ### 4.4 Pilotgrenzen
 
-`uv run python -m orchestrator.pilot` führt den Offline-Biologie-Pilot über Seed, zwei Wachstumsläufe, Konfliktkontrollen und historische Revisionen aus. Der Pilot belegt nur die eingefrorenen Fixtures. Live-Publikationsabruf ist ausschließlich über den ausdrücklich aktivierten Dry-run vorgesehen. LNN-Training bleibt optional; unbekannte oder widersprüchliche Labels werden nicht als binäre Negative trainiert.
+`uv run python -m orchestrator.pilot` führt den Offline-Biologie-Pilot über Seed, zwei Wachstumsläufe, Konfliktkontrollen und historische Revisionen aus. `uv run python -m orchestrator.context_workspace_pilot` prüft zwei lokale Workspace-Snapshots, Fingerprint-Replay und null globale KG-Mutationen. Der Pilot belegt nur die eingefrorenen Fixtures. Live-Publikationsabruf ist ausschließlich über den ausdrücklich aktivierten Dry-run vorgesehen. LNN-Training bleibt optional; unbekannte oder widersprüchliche Labels werden nicht als binäre Negative trainiert.
 
 ### 4.5 Live-Publication-Gate
 
@@ -952,7 +973,7 @@ Dubletten, synthetische Quellen, Selbstreferenzen, ungeprüfte Kandidaten und zu
 | **IR** | Intermediate Representation — die Pydantic-Schema-Familie in `m1/ir.py` die M1's Output und M2/M3's Input definiert |
 | **Self-Checking Loop** | Der Orchestrator-Pfad: jede Antwort wird sowohl symbolisch (Clingo) als auch strukturell (LNN) geprüft; Disagreement = Review-Flag |
 | **Reconciler** | Die kleine Logik in `_reconcile()` die Clingo + LNN zu einem `flag` ∈ {agreement, disagreement, uncertain, ungrounded} kombiniert |
-| **MCP** | Model Context Protocol — Anthropic-Spec für AI-Agent-Tool-Integration. Unser MCP-Server in `m3/mcp_server.py` exponiert 6 KG-Tools |
+| **MCP** | Model Context Protocol — Anthropic-Spec für AI-Agent-Tool-Integration. Unser MCP-Server in `m3/mcp_server.py` exponiert KG- und Context-Workspace-Tools |
 | **FastEmbed** | Qdrant's leichtgewichtige Embedding-Lib auf ONNX-Basis. Kein torch-Dependency |
 | **BGE-small-en-v1.5** | Beijing Academy of AI's Open-Source-Embedding-Modell (384-dim). State-of-the-art für seine Größe |
 | **Maxime** | (geplant, M4 Phase A) Unveränderliche Axiome — physikalische Gesetze, gesellschaftliche Werte, KI-Gesetze. Cannot be overridden by KG-Promotionen. Reflection-Mode erlaubt kontrafaktisches Reasoning auf explizite Anfrage |

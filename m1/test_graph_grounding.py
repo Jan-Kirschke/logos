@@ -121,6 +121,17 @@ def test_graph_evidence_resolves_rule_collision_in_direction() -> None:
     }
 
 
+def test_context_workspace_entities_are_used_as_grounding_context() -> None:
+    from types import SimpleNamespace
+
+    grounder = _grounder()
+    workspace = SimpleNamespace(entity_ids=["pingu"])
+
+    term = grounder.ground("can fly", context_workspace=workspace)
+
+    assert term.symbol_id == "birds_fly"
+
+
 def test_gleiche_graph_evidenz_bleibt_ungrounded() -> None:
     grounder = _grounder()
     grounder._kg.rules["birds_fly_copy"] = DefeasibleRule(

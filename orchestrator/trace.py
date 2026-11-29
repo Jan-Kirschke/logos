@@ -35,7 +35,11 @@ class Trace(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str
+    context_id: str | None = None
+    workspace_status: Literal["open", "answered", "blocked", "archived"] | None = None
     events: list[TraceEvent] = Field(default_factory=list)
+    premise_statuses: list[dict[str, str]] | None = None
+    open_gaps: list[dict[str, str]] | None = None
 
 
 # ---- The reconciler's verdict surface ------------------------------------
@@ -53,6 +57,10 @@ class Verdict(BaseModel):
     lnn_uncertainty: float | None
     flag: Literal["agreement", "disagreement", "ungrounded", "uncertain"]
     human_answer: str
+    context_id: str | None = None
+    workspace_status: Literal["open", "answered", "blocked", "archived"] | None = None
+    premise_statuses: list[dict[str, str]] | None = None
+    open_gaps: list[dict[str, str]] | None = None
 
 
 class Answer(BaseModel):
@@ -64,3 +72,7 @@ class Answer(BaseModel):
     parsed_entity: str | None
     verdict: Verdict
     trace: Trace
+    context_id: str | None = None
+    workspace_status: Literal["open", "answered", "blocked", "archived"] | None = None
+    premise_statuses: list[dict[str, str]] | None = None
+    open_gaps: list[dict[str, str]] | None = None

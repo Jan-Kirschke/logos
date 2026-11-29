@@ -20,6 +20,7 @@ from m3.schema import (
     Property,
     PropertyAssertion,
 )
+from orchestrator.context_workspace import ContextWorkspace
 from orchestrator.knowledge_growth import (
     CandidateRepository,
     DecisionBatch,
@@ -31,8 +32,8 @@ from orchestrator.knowledge_growth import (
     GrowthTopic,
     KnowledgeCandidate,
     KnowledgeClaim,
-    OpenAIClaimExtractor,
     OntologyProposal,
+    OpenAIClaimExtractor,
     PromotionPolicy,
     ReviewDecision,
     ScholarPaper,
@@ -1268,9 +1269,13 @@ def test_openai_extractor_returns_linked_candidates_without_deciding_promotion()
         citations=500,
     )
 
+    workspace = ContextWorkspace(
+        id="context_biology", question="How do honeybees fly?", kg_version="kg_v1"
+    )
     candidates = OpenAIClaimExtractor(client=client).extract(
         GrowthTopic(query="honeybee powered flight", domain="biology"),
         [paper],
+        context_workspace=workspace,
     )
 
     assert len(candidates) == 1
@@ -1283,9 +1288,16 @@ def test_openai_extractor_returns_linked_candidates_without_deciding_promotion()
     assert candidates[0].evidence[0].url == "https://doi.org/10.1234/BEE.1"
     assert candidates[0].evidence[0].verified_metadata is None
     assert candidates[0].evidence[0].sts is None
-    assert PromotionPolicy().evaluate(
+    assert candidates[0].evidence[0].context_id == workspace.id
+    without_workspace = PromotionPolicy().evaluate(
         candidates[0], active_knowledge=active_knowledge()
-    ).action == "keep"
+    )
+    with_workspace = PromotionPolicy().evaluate(
+        candidates[0], active_knowledge=active_knowledge(), context_workspace=workspace
+    )
+    assert with_workspace.action == without_workspace.action == "keep"
+    assert with_workspace.confidence == without_workspace.confidence
+    assert with_workspace.context_id == workspace.id
     assert candidates[0].status == "pending"
 
 

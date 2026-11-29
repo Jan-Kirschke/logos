@@ -28,8 +28,6 @@ from pydantic import (
 
 from m3.loader import load_kg
 from m3.reputation import SourceEvaluator
-from .incentives import ContributionEvent, RewardLedger, RewardPolicy
-from .publications import PublicationDocument, prioritize_open_access_papers
 from m3.schema import (
     Assertion,
     AssertionCondition,
@@ -45,6 +43,10 @@ from m3.schema import (
     UnspecifiedValidity,
     normalize_alias,
 )
+
+from .context_workspace import ContextWorkspace
+from .incentives import ContributionEvent, RewardLedger, RewardPolicy
+from .publications import PublicationDocument, prioritize_open_access_papers
 
 
 class KnowledgeClaim(BaseModel):
@@ -185,6 +187,7 @@ class Evidence(BaseModel):
     published_date: str | None = None
     excerpt: str
     document_id: str | None = None
+    context_id: str | None = None
     passage_start: StrictInt | None = Field(default=None, ge=0)
     passage_end: StrictInt | None = Field(default=None, ge=0)
     peer_reviewed: StrictBool | None = None
@@ -477,6 +480,7 @@ class PromotionDecision(BaseModel):
     action: Literal["promote", "keep", "needs_review", "conflict"]
     confidence: float = Field(ge=0.0, le=1.0)
     reason: str
+    context_id: str | None = None
 
 
 def _validate_staged_identifier(value: str, field_name: str) -> str:
@@ -957,6 +961,27 @@ class PromotionPolicy:
         incumbent_confidence: float | None = None,
         related_candidates: list[KnowledgeCandidate] | None = None,
         evaluated_at: datetime | None = None,
+        context_workspace: object | None = None,
+    ) -> PromotionDecision:
+        decision = self._evaluate(
+            candidate,
+            active_knowledge=active_knowledge,
+            incumbent_confidence=incumbent_confidence,
+            related_candidates=related_candidates,
+            evaluated_at=evaluated_at,
+        )
+        if context_workspace is None:
+            return decision
+        return decision.model_copy(update={"context_id": getattr(context_workspace, "id", None)})
+
+    def _evaluate(
+        self,
+        candidate: KnowledgeCandidate,
+        *,
+        active_knowledge: KnowledgeGraph,
+        incumbent_confidence: float | None = None,
+        related_candidates: list[KnowledgeCandidate] | None = None,
+        evaluated_at: datetime | None = None,
     ) -> PromotionDecision:
         if candidate.claim.kind != "fact":
             return PromotionDecision(
@@ -1404,6 +1429,7 @@ class OpenAIClaimExtractor:
         papers: list[ScholarPaper],
         *,
         kg_context: list[dict[str, object]] | None = None,
+        context_workspace: ContextWorkspace | None = None,
     ) -> list[KnowledgeCandidate]:
         if not papers:
             return []
@@ -1525,11 +1551,19 @@ class OpenAIClaimExtractor:
                 def resolve(surface: str, node_type: str) -> str | None:
                     variants = [surface, surface.replace("_", " "), surface.replace("_", "")]
                     for variant in dict.fromkeys(variants):
-                        term = self.grounder.ground(
-                            variant,
-                            GrounderConfig(node_type_filter=node_type),
-                            context=kg_context or [],
-                        )
+                        if context_workspace is None:
+                            term = self.grounder.ground(
+                                variant,
+                                GrounderConfig(node_type_filter=node_type),
+                                context=kg_context or [],
+                            )
+                        else:
+                            term = self.grounder.ground(
+                                variant,
+                                GrounderConfig(node_type_filter=node_type),
+                                context=kg_context or [],
+                                context_workspace=context_workspace,
+                            )
                         if term.symbol_id is not None:
                             return term.symbol_id
                     return None
@@ -1595,6 +1629,7 @@ class OpenAIClaimExtractor:
                         document_id=document_id,
                         passage_start=passage_start,
                         passage_end=passage_end,
+                        context_id=context_workspace.id if context_workspace else None,
                         stance=extracted_evidence.stance,
                     )
                 )
@@ -1825,6 +1860,7 @@ class ClaimExtractor(Protocol):
         papers: list[ScholarPaper],
         *,
         kg_context: list[dict[str, object]] | None = None,
+        context_workspace: ContextWorkspace | None = None,
     ) -> list[KnowledgeCandidate]: ...
 
 
@@ -1871,15 +1907,27 @@ class GrowthService:
         topic: GrowthTopic,
         papers: list[ScholarPaper],
         kg_context: list[dict[str, object]],
+        context_workspace: ContextWorkspace | None,
     ) -> list[KnowledgeCandidate]:
+        options: dict[str, object] = {"kg_context": kg_context}
+        if context_workspace is not None:
+            options["context_workspace"] = context_workspace
         try:
-            return self.extractor.extract(topic, papers, kg_context=kg_context)
+            return self.extractor.extract(topic, papers, **options)
         except TypeError as exc:
+            if context_workspace is not None:
+                raise
             if "kg_context" not in str(exc) and "keyword" not in str(exc):
                 raise
             return self.extractor.extract(topic, papers)
 
-    def run(self, topics: list[GrowthTopic], config: GrowthConfig) -> GrowthReport:
+    def run(
+        self,
+        topics: list[GrowthTopic],
+        config: GrowthConfig,
+        *,
+        context_workspace: ContextWorkspace | None = None,
+    ) -> GrowthReport:
         model_version = getattr(self.extractor, "model", None)
         report = GrowthReport(
             model_version=model_version if isinstance(model_version, str) else None
@@ -1975,7 +2023,9 @@ class GrowthService:
                 break
             report.llm_calls += 1
             try:
-                extracted_candidates = self._extract(topic, papers, kg_context)
+                extracted_candidates = self._extract(
+                    topic, papers, kg_context, context_workspace
+                )
             except Exception as exc:
                 report.extraction_errors += 1
                 report.errors.append(
@@ -2017,12 +2067,14 @@ class GrowthService:
                 )
                 if candidate.status == "promoted":
                     continue
-                decision = self.policy.evaluate(
-                    candidate,
-                    related_candidates=self.repository.related_candidates(candidate),
-                    active_knowledge=self.active_knowledge(),
-                    evaluated_at=report.evaluated_at,
-                )
+                policy_options = {
+                    "related_candidates": self.repository.related_candidates(candidate),
+                    "active_knowledge": self.active_knowledge(),
+                    "evaluated_at": report.evaluated_at,
+                }
+                if context_workspace is not None:
+                    policy_options["context_workspace"] = context_workspace
+                decision = self.policy.evaluate(candidate, **policy_options)
                 promotion_slots_used = report.promotions + report.planned_promotions
                 if decision.action == "promote" and promotion_slots_used < config.max_promotions:
                     if config.dry_run:
@@ -2079,7 +2131,12 @@ class GrowthService:
                                 settlement.model_dump(mode="json")
                             )
                         else:
-                            self.reward_ledger.submit(event)
+                            if context_workspace is None:
+                                self.reward_ledger.submit(event)
+                            else:
+                                self.reward_ledger.submit(
+                                    event, context_workspace=context_workspace
+                                )
                             self.reward_ledger.settle(settlement)
                             report.reward_event_ids.append(event.id)
                             report.reward_settlements.append(
@@ -2098,6 +2155,7 @@ def create_growth_service(project_root: Path) -> GrowthService:
     """Create the one controlled growth path used by explicit legacy entrypoints."""
     from m1.grounder import Grounder
     from m3.runtime import published_version
+
     from .publications import PublicationFetchConfig, build_kg_context, fetch_publication
 
     root = project_root.resolve()

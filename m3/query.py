@@ -41,6 +41,7 @@ class StructuredQuery(BaseModel):
     conditions: list[AssertionCondition] = Field(default_factory=list)
     known_at: datetime | None = None
     valid_at: DatePoint | None = None
+    context_id: str | None = None
 
     @field_validator("known_at")
     @classmethod
@@ -59,6 +60,10 @@ class ScopedAssertion(BaseModel):
 
 class QueryResult(BaseModel):
     subject: str
+    context_id: str | None = None
+    workspace_status: Literal["open", "answered", "blocked", "archived"] | None = None
+    premise_statuses: dict[str, str] | None = None
+    open_gaps: list[dict[str, str]] | None = None
     predicate: str
     object: AssertionValue | None
     conditions: list[AssertionCondition]
@@ -83,6 +88,7 @@ def query_assertions(
     conditions: list[AssertionCondition] | None = None,
     known_at: datetime | None = None,
     valid_at: DatePoint | None = None,
+    context_id: str | None = None,
 ) -> QueryResult:
     """Evaluate explicit positive/negative support without a closed-world default."""
     query = StructuredQuery(
@@ -92,6 +98,7 @@ def query_assertions(
         conditions=conditions or [],
         known_at=known_at,
         valid_at=valid_at,
+        context_id=context_id,
     )
     entity = kg.entities.get(query.subject)
     relation = kg.properties.get(query.predicate)
@@ -210,6 +217,7 @@ def query_assertions(
 
     return QueryResult(
         subject=query.subject,
+        context_id=query.context_id,
         predicate=query.predicate,
         object=query.object,
         conditions=query.conditions,
