@@ -38,6 +38,25 @@
     "note": "Die Passage ist passend, aber der Pilot verwendet absichtlich nur eine Quelle."
   },
   {
+    "case_id": "publisher-access-control",
+    "document_id": "document_4e12186b5daac37ed11747ab",
+    "subject": "honeybee",
+    "predicate": "flight_ability",
+    "value": true,
+    "excerpt": "",
+    "expected_action": "needs_review",
+    "source_metadata": {
+      "canonical_work_id": "doi:10.0000/honeybee-pilot",
+      "version_id": "unavailable",
+      "authors": ["Unknown"],
+      "published_date": "2025-02-01",
+      "peer_reviewed": false
+    },
+    "independence_group": "unavailable-source",
+    "valid": false,
+    "note": "Kontrollfall für einen Publisher mit HTTP 403/Paywall ohne zugänglichen Dokumenttext."
+  },
+  {
     "case_id": "emu-invented-control",
     "document_id": "document_f535f4693a78af60d7573bc0",
     "subject": "emu_bird",

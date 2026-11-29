@@ -43,7 +43,13 @@ def test_live_dry_run_reports_complete_and_blocked_without_mutation(monkeypatch,
         live_dry_run,
         "create_growth_service",
         lambda root: Service(
-            GrowthReport(found_papers=1, documents=1, context_nodes=2, candidates=1)
+            GrowthReport(
+                found_papers=1,
+                documents=1,
+                context_nodes=2,
+                candidates=1,
+                evidence_mappings=[{"document_id": "document-test", "passage_start": 0}],
+            )
         ),
     )
     complete = run_live_dry_run(
@@ -56,7 +62,13 @@ def test_live_dry_run_reports_complete_and_blocked_without_mutation(monkeypatch,
         live_dry_run,
         "create_growth_service",
         lambda root: Service(
-            GrowthReport(found_papers=1, documents=1, errors=["HTTP 403"])
+            GrowthReport(
+                found_papers=1,
+                documents=1,
+                context_nodes=2,
+                evidence_mappings=[{"document_id": "document-test", "passage_start": 0}],
+                errors=["HTTP 403"],
+            )
         ),
     )
     blocked = run_live_dry_run(

@@ -28,7 +28,7 @@ from pydantic import (
 
 from m3.loader import load_kg
 from m3.reputation import SourceEvaluator
-from .publications import PublicationDocument
+from .publications import PublicationDocument, prioritize_open_access_papers
 from m3.schema import (
     Assertion,
     AssertionCondition,
@@ -1766,6 +1766,8 @@ class GrowthReport(BaseModel):
     published_version: str | None = None
     model_version: str | None = None
     skipped_topics: list[str] = Field(default_factory=list)
+    source_events: list[dict[str, object]] = Field(default_factory=list)
+    evidence_mappings: list[dict[str, object]] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
 
 
@@ -1844,6 +1846,7 @@ class GrowthService:
 
             paper_budget = config.max_papers - report.papers
             papers = self.search.search(topic.query, paper_budget)[:paper_budget]
+            papers = prioritize_open_access_papers(papers)
             report.found_papers += len(papers)
             if self.document_loader is not None:
                 enriched: list[ScholarPaper] = []
@@ -1853,6 +1856,14 @@ class GrowthService:
                     except Exception as exc:
                         report.skipped_documents += 1
                         report.fetch_errors += 1
+                        report.source_events.append(
+                            {
+                                "work_id": paper.work_id,
+                                "url": paper.url,
+                                "status": "failed",
+                                "reason": str(exc),
+                            }
+                        )
                         report.errors.append(
                             f"{topic.query}: document fetch failed for {paper.work_id}: {exc}"
                         )
@@ -1860,12 +1871,30 @@ class GrowthService:
                     if document is not None and len(document.text.encode("utf-8")) > config.max_document_bytes:
                         report.skipped_documents += 1
                         report.fetch_errors += 1
+                        report.source_events.append(
+                            {
+                                "work_id": paper.work_id,
+                                "url": paper.url,
+                                "status": "failed",
+                                "reason": "document exceeds max_document_bytes",
+                            }
+                        )
                         report.errors.append(
                             f"{topic.query}: document {document.document_id} exceeds max_document_bytes"
                         )
                         continue
                     if document is not None:
                         report.documents += 1
+                        report.source_events.append(
+                            {
+                                "work_id": paper.work_id,
+                                "document_id": document.document_id,
+                                "provider": document.provider,
+                                "access_mode": document.access_mode,
+                                "content_sha256": document.content_sha256,
+                                "status": "loaded",
+                            }
+                        )
                     enriched.append(paper.model_copy(update={"document": document}))
                 papers = enriched
             report.queries += 1
@@ -1897,11 +1926,33 @@ class GrowthService:
                 )
                 continue
 
+            documents_by_id = {
+                paper.document.document_id: paper.document
+                for paper in papers
+                if paper.document is not None
+            }
             for candidate in extracted_candidates:
                 if report.candidates >= config.max_claims:
                     report.errors.append("claim budget exhausted")
                     break
                 report.candidates += 1
+                for evidence in candidate.evidence:
+                    report.evidence_mappings.append(
+                        {
+                            "candidate_id": candidate.id,
+                            "evidence_id": evidence.id,
+                            "document_id": evidence.document_id,
+                            "content_sha256": (
+                                documents_by_id[evidence.document_id].content_sha256
+                                if evidence.document_id in documents_by_id
+                                else None
+                            ),
+                            "passage_start": evidence.passage_start,
+                            "passage_end": evidence.passage_end,
+                            "stance": evidence.stance,
+                            "excerpt": evidence.excerpt,
+                        }
+                    )
                 candidate = (
                     self.repository.merge(candidate)
                     if config.dry_run

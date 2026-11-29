@@ -24,6 +24,7 @@ from orchestrator.publications import (
     build_kg_context,
     fetch_publication,
     isolated_support_check,
+    prioritize_open_access_papers,
     load_fixture_documents,
     load_pilot_decisions,
     validate_passage,
@@ -36,8 +37,8 @@ FIXTURES = ROOT / "benchmarks" / "publications" / "biology"
 def test_pilot_decisions_validate_document_passages_and_invalid_controls():
     decisions = load_pilot_decisions(FIXTURES)
 
-    assert len(decisions) == 3
-    assert sum(not decision.valid for decision in decisions) == 1
+    assert len(decisions) == 4
+    assert sum(not decision.valid for decision in decisions) == 2
     assert all(decision.independence_group for decision in decisions)
 
 
@@ -79,6 +80,16 @@ class _Session:
     def get(self, url, **kwargs):
         self.urls.append((url, kwargs))
         return self.response
+
+
+class _SequenceSession:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = 0
+
+    def get(self, url, **kwargs):
+        self.calls += 1
+        return self.responses.pop(0)
 
 
 def test_exact_passage_and_isolated_support_check_never_use_other_context():
@@ -242,6 +253,10 @@ def test_growth_dry_run_maps_exact_document_evidence_without_promotion(tmp_path)
     assert report.candidates == 1
     assert report.promotions == 0
     assert report.planned_promotions == 0
+    assert report.source_events[0]["access_mode"] == "open_access"
+    assert report.evidence_mappings[0]["document_id"] == document.document_id
+    assert report.evidence_mappings[0]["content_sha256"] == document.content_sha256
+    assert report.evidence_mappings[0]["stance"] == "support"
 
 
 def test_extraction_errors_become_report_errors_instead_of_tracebacks(tmp_path):
@@ -278,6 +293,18 @@ def test_extraction_errors_become_report_errors_instead_of_tracebacks(tmp_path):
     assert report.extraction_errors == 1
     assert report.fetch_errors == 0
     assert "extraction failed" in report.errors[0]
+
+
+def test_open_access_papers_are_stably_prioritized():
+    papers = [
+        ScholarPaper(work_id="publisher", title="Publisher", url="https://link.springer.com/a", snippet=""),
+        ScholarPaper(work_id="pmc", title="PMC", url="https://pmc.ncbi.nlm.nih.gov/articles/1", snippet=""),
+        ScholarPaper(work_id="europe", title="Europe PMC", url="https://europepmc.org/article/1", snippet=""),
+    ]
+
+    assert [paper.work_id for paper in prioritize_open_access_papers(papers)] == [
+        "pmc", "europe", "publisher"
+    ]
 
 
 def test_publication_fetch_normalizes_html_and_rejects_unsupported_encoding(monkeypatch):
@@ -317,6 +344,34 @@ def test_publication_fetch_normalizes_html_and_rejects_unsupported_encoding(monk
     )
     assert unsupported.document is None
     assert "UTF-8" in (unsupported.reason or "")
+
+
+def test_publication_fetch_retries_transient_status_but_not_access_denials(monkeypatch):
+    monkeypatch.setattr(publications, "_host_is_public", lambda host: True)
+    retried = _SequenceSession(
+        [
+            _Response(b"temporary", status_code=503),
+            _Response(b"available"),
+        ]
+    )
+    result = fetch_publication(
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC1.xml",
+        canonical_work_id="pmc:PMC1",
+        config=PublicationFetchConfig(max_retries=1),
+        session=retried,
+    )
+    assert result.document is not None
+    assert retried.calls == 2
+
+    denied = _SequenceSession([_Response(b"denied", status_code=403), _Response(b"unused")])
+    result = fetch_publication(
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC1.xml",
+        canonical_work_id="pmc:PMC1",
+        config=PublicationFetchConfig(max_retries=1),
+        session=denied,
+    )
+    assert result.document is None
+    assert denied.calls == 1
 
 
 def test_publication_fetch_is_allowlisted_and_size_bounded(monkeypatch):

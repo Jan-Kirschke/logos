@@ -50,6 +50,16 @@ def run_live_dry_run(
             max_promotions=0,
         ),
     )
+    gate_errors = list(report.errors)
+    if report.documents < 1:
+        gate_errors.append("positive gate requires at least one accessible document")
+    if report.context_nodes < 1:
+        gate_errors.append("positive gate requires non-empty KG context")
+    if not report.evidence_mappings:
+        gate_errors.append("positive gate requires at least one exact evidence mapping")
+    if report.promotions or report.planned_promotions:
+        gate_errors.append("live dry-run must not promote")
+    report.errors = list(dict.fromkeys(gate_errors))
     has_errors = bool(report.errors)
     return LiveDryRunResult(
         status="blocked" if has_errors else "complete",
@@ -65,10 +75,11 @@ def run_live_dry_run(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Opt-in Live-Dry-run für Publikationsabruf und KG-Kontext; keine Übernahme.",
+        description="Opt-in Open-Access-first Live-Dry-run für Publikationsabruf und KG-Kontext; keine Übernahme.",
         epilog=(
-            "Konfiguration über LOGOS_OPENAI_MODEL und optional "
-            "LOGOS_PUBLICATION_HOSTS. Fehlerstatus blocked bedeutet: "
+            "Open-Access/PMC-Quellen werden bevorzugt. Konfiguration über "
+            "LOGOS_OPENAI_MODEL und optional LOGOS_PUBLICATION_HOSTS. "
+            "Fehlerstatus blocked bedeutet: "
             "keine Mutation oder Promotion."
         ),
     )
