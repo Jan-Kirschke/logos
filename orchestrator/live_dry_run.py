@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -94,7 +95,14 @@ def main(argv: list[str] | None = None) -> int:
         domain=args.domain,
         enable=args.enable,
     )
-    print(result.model_dump_json(indent=2))
+    output = result.model_dump_json(indent=2)
+    try:
+        print(output)
+    except UnicodeEncodeError:
+        if hasattr(sys.stdout, "buffer"):
+            sys.stdout.buffer.write((output + "\n").encode("utf-8"))
+        else:
+            print(output.encode("ascii", errors="backslashreplace").decode("ascii"))
     return 0
 
 

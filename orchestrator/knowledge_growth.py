@@ -1332,6 +1332,8 @@ class ExtractedEvidence(BaseModel):
 
     paper_index: StrictInt = Field(ge=0)
     excerpt: str
+    passage_start: StrictInt | None = Field(default=None, ge=0)
+    passage_end: StrictInt | None = Field(default=None, ge=0)
     stance: Literal["support", "contradict"] = "support"
 
     @field_validator("excerpt")
@@ -1340,6 +1342,14 @@ class ExtractedEvidence(BaseModel):
         if not value.strip():
             raise ValueError("extracted evidence excerpt must not be empty")
         return value
+
+    @model_validator(mode="after")
+    def _passage_bounds_match(self) -> ExtractedEvidence:
+        if (self.passage_start is None) != (self.passage_end is None):
+            raise ValueError("passage_start and passage_end must be supplied together")
+        if self.passage_start is not None and self.passage_end <= self.passage_start:
+            raise ValueError("passage_end must follow passage_start")
+        return self
 
 
 class ExtractedClaim(BaseModel):
@@ -1438,12 +1448,20 @@ class OpenAIClaimExtractor:
                                             "properties": {
                                                 "paper_index": {"type": "integer"},
                                                 "excerpt": {"type": "string"},
+                                                "passage_start": {"type": "integer", "minimum": 0},
+                                                "passage_end": {"type": "integer", "minimum": 1},
                                                 "stance": {
                                                     "type": "string",
                                                     "enum": ["support", "contradict"],
                                                 },
                                             },
-                                            "required": ["paper_index", "excerpt", "stance"],
+                                            "required": [
+                                                "paper_index",
+                                                "excerpt",
+                                                "passage_start",
+                                                "passage_end",
+                                                "stance",
+                                            ],
                                         },
                                     },
                                 },
@@ -1466,7 +1484,10 @@ class OpenAIClaimExtractor:
                         "Extract at most five claims explicitly supported or contradicted by the supplied "
                         "publication text. The response schema is mandatory: every claim MUST contain "
                         "subject, predicate, boolean value, kind and evidence; every evidence item MUST "
-                        "contain paper_index, excerpt and stance. Use the exact key names value and excerpt; "
+                        "contain paper_index, excerpt, passage_start, passage_end and stance. The offsets "
+                        "are character positions into the supplied document text; use them even when the "
+                        "model's copied excerpt has whitespace differences. Use the exact key names value "
+                        "and excerpt; "
                         "never use exact_excerpt, polarity or inferred truth fields. If no safe boolean claim "
                         "exists, return an empty claims array. Do not extract or invent publication metadata, "
                         "and do not decide whether a claim should be accepted. Use lowercase underscore identifiers."
@@ -1540,12 +1561,23 @@ class OpenAIClaimExtractor:
                 passage_start = None
                 passage_end = None
                 if paper.document is not None:
-                    passage_start = paper.document.text.find(excerpt)
-                    if passage_start < 0:
-                        raise ValueError(
-                            f"LLM evidence excerpt is not present in document {paper.document.document_id}"
-                        )
-                    passage_end = passage_start + len(excerpt)
+                    if extracted_evidence.passage_start is not None:
+                        passage_start = extracted_evidence.passage_start
+                        passage_end = extracted_evidence.passage_end
+                        assert passage_end is not None
+                        if passage_end > len(paper.document.text):
+                            raise ValueError(
+                                f"LLM evidence offsets exceed document {paper.document.document_id}"
+                            )
+                        # Use the source text at the validated offsets, never a paraphrase.
+                        excerpt = paper.document.text[passage_start:passage_end]
+                    else:
+                        passage_start = paper.document.text.find(excerpt)
+                        if passage_start < 0:
+                            raise ValueError(
+                                f"LLM evidence excerpt is not present in document {paper.document.document_id}"
+                            )
+                        passage_end = passage_start + len(excerpt)
                     document_id = paper.document.document_id
                 evidence.append(
                     Evidence(

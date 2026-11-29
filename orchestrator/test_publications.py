@@ -441,6 +441,76 @@ def test_gpt5_extraction_uses_compatible_structured_request_form():
     assert captured["response_format"]["type"] == "json_schema"
 
 
+def test_extractor_derives_exact_source_passage_from_valid_offsets():
+    document = load_fixture_documents(FIXTURES)[1]
+    start = document.text.find("Apis mellifera workers use powered flight")
+    end = start + len("Apis mellifera workers use powered flight")
+
+    class Completions:
+        def create(self, **kwargs):
+            return type(
+                "Response",
+                (),
+                {
+                    "choices": [
+                        type(
+                            "Choice",
+                            (),
+                            {
+                                "message": type(
+                                    "Message",
+                                    (),
+                                    {
+                                        "content": json.dumps(
+                                            {
+                                                "claims": [
+                                                    {
+                                                        "subject": "honeybee",
+                                                        "predicate": "flight_ability",
+                                                        "value": True,
+                                                        "kind": "fact",
+                                                        "evidence": [
+                                                            {
+                                                                "paper_index": 0,
+                                                                "excerpt": "A paraphrase that is not exact",
+                                                                "passage_start": start,
+                                                                "passage_end": end,
+                                                                "stance": "support",
+                                                            }
+                                                        ],
+                                                    }
+                                                ]
+                                            }
+                                        )
+                                    },
+                                )()
+                            },
+                        )()
+                    ]
+                },
+            )()
+
+    client = type("Client", (), {"chat": type("Chat", (), {"completions": Completions()})()})()
+    candidates = OpenAIClaimExtractor(client=client).extract(
+        GrowthTopic(query="honey bee", domain="biology"),
+        [
+            ScholarPaper(
+                work_id="doi:10.0000/honeybee-pilot",
+                title="Honeybee",
+                url=document.source_url,
+                snippet="snippet",
+                document=document,
+            )
+        ],
+    )
+
+    evidence = candidates[0].evidence[0]
+    assert evidence.excerpt == document.text[start:end]
+    assert evidence.passage_start == start
+    assert evidence.passage_end == end
+    assert evidence.document_id == document.document_id
+
+
 def test_extractor_rejects_string_booleans_and_invalid_document_indexes():
     class Completions:
         def __init__(self, content):
