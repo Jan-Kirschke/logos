@@ -20,4 +20,4 @@
 
 - [x] 4.1 Aktualisiere README, DOCS und CLI-Hilfe zu Open-Access-first, Providergrenzen, Gate-Kriterien und dem Status `blocked` versus `complete`; verifiziere die dokumentierten Offline-Kommandos.
 - [x] 4.2 Führe die vollständige Offline-Testsuite, beide Grounding-Benchmarks und den Open-Access-Live-Gate aus; verifiziere unveränderte Grounding-Ziele und einen mutationsfreien Lauf.
-- [ ] 4.3 Ändere `v0.1.0` erst nach bestandenem Offline- und Live-Gate von Pre-release auf Stable und dokumentiere den Nachweis im Release-Text.
+- [x] 4.3 Ändere `v0.1.0` erst nach bestandenem Offline- und Live-Gate von Pre-release auf Stable und dokumentiere den Nachweis im Release-Text.
