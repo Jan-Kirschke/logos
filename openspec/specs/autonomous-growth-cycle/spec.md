@@ -8,7 +8,7 @@ Diese Fähigkeit verbindet Recherche, graphgestützte Extraktion, geprüfte Übe
 
 ### Requirement: Recherche aus dem aktuellen Wissensstand
 
-Das System SHALL sowohl ausdrücklich vorgegebene Themen als auch begrenzte Rechercheaufträge aus dem aktuellen KG unterstützen. Graphbasierte Auswahl SHALL vorhandene Entitäten und freigegebene Relationen, offene Kandidaten, Konflikte und bisherige Rechercheversuche berücksichtigen. Neue akzeptierte Entitäten und Aussagen SHALL im folgenden Lauf neue relevante Recherche ermöglichen. Fehlende Kanten und niedrige LNN-Unsicherheit SHALL keine Aussagen über Widerlegung oder Vollständigkeit des gesamten Wissens begründen.
+Das System SHALL sowohl ausdrücklich vorgegebene Themen als auch begrenzte Rechercheaufträge aus dem aktuellen KG unterstützen. Graphbasierte Auswahl SHALL vorhandene Entitäten und freigegebene Relationen, offene Kandidaten, Konflikte, bisherige Rechercheversuche und ausstehende Incentive-Aufgaben berücksichtigen. Neue akzeptierte Entitäten und Aussagen SHALL im folgenden Lauf neue relevante Recherche ermöglichen. Reward-Signale SHALL nur Rechercheprioritäten beeinflussen und keine Aussagen über Widerlegung, Wahrheit oder Vollständigkeit des gesamten Wissens begründen. Fehlende Kanten und niedrige LNN-Unsicherheit SHALL ebenfalls keine solchen Aussagen begründen.
 
 #### Scenario: Zweiter Lauf verwendet den Wissenszuwachs
 - **WHEN** ein erster Lauf eine neue Entität und eine belegte Beziehung veröffentlicht hat
@@ -16,7 +16,23 @@ Das System SHALL sowohl ausdrücklich vorgegebene Themen als auch begrenzte Rech
 
 #### Scenario: Kein LNN installiert
 - **WHEN** ein Wachstumslauf ohne neuronales Modell startet
-- **THEN** kann er Rechercheaufträge anhand des KG und offener Kandidaten auswählen und vollständig durchführen
+- **THEN** kann er Rechercheaufträge anhand des KG, offener Kandidaten und zulässiger Incentive-Prioritäten auswählen und vollständig durchführen
+
+#### Scenario: Reward priorisiert eine Evidenzlücke
+- **WHEN** eine offene Aufgabe einen erwarteten Wissensnutzen und eine ausstehende, noch nicht abgerechnete Beitragsaufgabe besitzt
+- **THEN** darf sie früher recherchiert werden, während Quellen-, Konflikt-, Ontologie- und Promotionsgates unverändert gelten
+
+### Requirement: Graphgestützte CLI-Ausführung
+
+Der CLI-Einstieg von `orchestrator.knowledge_growth` SHALL denselben graphgestützten Extraktions-, Grounding- und Verifikationspfad wie der Growth-Service nutzen. Er SHALL begrenzten KG-Kontext bereitstellen, den `Grounder` zur Disambiguierung bekannter Entitäten und Relationen einbinden und optionalen Dokumentabruf über ein explizites Flag oder die bestehende Umgebungsvariable (`LOGOS_ENABLE_DOCUMENT_FETCH=1`) unterstützen. Bei deaktiviertem Dokumentabruf oder fehlendem Volltext SHALL kein Suchsnippet als verifizierter Übernahmebeleg gewertet werden.
+
+#### Scenario: CLI-Lauf nutzt Graphkontext und Grounder
+- **WHEN** `orchestrator.knowledge_growth` über die CLI mit `--dry-run` gestartet wird
+- **THEN** erhält der Extraktor begrenzten KG-Kontext aus dem veröffentlichten Wissensstand sowie den `Grounder`, ohne den aktiven KG zu verändern
+
+#### Scenario: CLI-Lauf mit aktiviertem Dokumentabruf
+- **WHEN** `orchestrator.knowledge_growth` mit aktiviertem Open-Access-Dokumentabruf gestartet wird
+- **THEN** werden abgerufene Dokumente über die bestehenden Sicherheitsgrenzen geladen, ihre Passagen hashesicher zugeordnet und erst danach gegen die Promotionspolitik bewertet
 
 ### Requirement: Verbindliche Grenzen pro Lauf
 
@@ -40,7 +56,7 @@ Ein Dry-run SHALL geplante Entscheidungen einschließlich ihrer Gründe liefern,
 
 ### Requirement: Konsistente Veröffentlichung
 
-Ein übernommener Änderungsbatch SHALL Quellen, Entitäten, Aussagen, Revisionen und dazu passende Laufzeitindizes konsistent veröffentlichen. Leser SHALL niemals einen gemischten Stand aus alten und neuen Daten erhalten. Bei einer laufenden oder unterbrochenen Veröffentlichung SHALL entweder der letzte vollständige Stand verfügbar bleiben oder ein ausdrücklicher vorübergehender Nichtverfügbarkeitsstatus erscheinen. Ein fehlgeschlagener Batch SHALL keine teilweise übernommene Wissensänderung hinterlassen.
+Ein übernommener Änderungsbatch SHALL Quellen, Entitäten, Aussagen, Revisionen und dazu passende Laufzeitindizes (ASP, KuzuDB und LanceDB) konsistent veröffentlichen. Nach tatsächlichen Promotions durch einen Wachstumslauf oder eine freigegebene Review-Übernahme SHALL der gemeinsame Publisher- und Build-Pfad die Laufzeitindizes mit demselben YAML-Fingerprint aktualisieren. Leser SHALL niemals einen gemischten Stand aus alten und neuen Daten erhalten. Bei einer laufenden oder unterbrochenen Veröffentlichung SHALL entweder der letzte vollständige Stand verfügbar bleiben oder ein ausdrücklicher vorübergehender Nichtverfügbarkeitsstatus erscheinen. Ein fehlgeschlagener Batch SHALL keine teilweise übernommene Wissensänderung hinterlassen.
 
 #### Scenario: Indexaufbau schlägt fehl
 - **WHEN** ein Batch fachlich validiert ist, aber ein notwendiger Laufzeitindex nicht erfolgreich gebaut werden kann
@@ -49,6 +65,10 @@ Ein übernommener Änderungsbatch SHALL Quellen, Entitäten, Aussagen, Revisione
 #### Scenario: Unterbrechung während Veröffentlichung
 - **WHEN** der Prozess während der Veröffentlichung abbricht
 - **THEN** wird vor weiteren Abfragen oder Übernahmen der letzte konsistente Stand wiederhergestellt oder die Veröffentlichung nachvollziehbar abgeschlossen
+
+#### Scenario: Promotion aktualisiert Such- und Abfrageindizes
+- **WHEN** ein Wachstumslauf mindestens einen Kandidaten übernimmt
+- **THEN** werden die aktiven YAML-Dateien und die zugehörigen Laufzeitindizes gemeinsam veröffentlicht, sodass anschließende Grounding- und MCP-Abfragen den neuen Stand sehen
 
 ### Requirement: Ein koordinierter Schreiber und aktualisierte Leser
 

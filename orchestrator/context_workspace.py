@@ -96,6 +96,21 @@ class ContextGap(BaseModel):
     reason: Literal["unknown", "ungrounded", "conflicted", "missing_evidence", "scope_mismatch"]
 
 
+class RuleDerivation(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    subject: str
+    predicate: str
+    rule_id: str | None = None
+    truth_status: PremiseStatus
+    holds: bool | None = None
+    reason: str
+    ab_marker: str | None = None
+    antecedent_concept: str | None = None
+    source_ids: list[str] = Field(default_factory=list)
+    assertion_ids: list[str] = Field(default_factory=list)
+
+
 class WorkspaceSnapshot(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -261,8 +276,9 @@ def build_context_workspace(
     scope: ContextScope | None = None,
     max_assertions: int = 100,
     ungrounded_premises: list[str] | None = None,
+    rule_derivations: list[RuleDerivation] | None = None,
 ) -> ContextWorkspace:
-    """Build a bounded, deterministic workspace from grounded structured queries."""
+    """Build a bounded, deterministic workspace from grounded queries or rule derivations."""
     if max_assertions < 1:
         raise ValueError("max_assertions must be positive")
     scope = scope or ContextScope()
@@ -303,12 +319,17 @@ def build_context_workspace(
     scope_conditions = [*scope.conditions]
     if location_condition is not None and location_condition not in scope_conditions:
         scope_conditions.append(location_condition)
-    context_id = stable_id("context", {
+    context_payload: dict[str, Any] = {
         "question": question,
         "queries": [query.model_dump(mode="json") for query in queries],
         "ungrounded_premises": ungrounded_premises or [],
         "scope": scope.model_dump(mode="json"),
-    })
+    }
+    if rule_derivations:
+        context_payload["rule_derivations"] = [
+            item.model_dump(mode="json") for item in rule_derivations
+        ]
+    context_id = stable_id("context", context_payload)
     kg_version = stable_id("kg", kg.model_dump(mode="json"))
     known_queries: list[StructuredQuery] = []
     for query in queries:
@@ -326,13 +347,17 @@ def build_context_workspace(
         stable_id("premise", query.model_dump(mode="json")): query for query in known_queries
     }.values())
 
-    def in_scope(assertion: Assertion, query: StructuredQuery) -> bool:
+    def in_scope_fields(
+        assertion: Assertion,
+        allowed_conditions: list[AssertionCondition],
+        valid_at: DatePoint | None,
+    ) -> bool:
         if not {item.model_dump_json() for item in assertion.conditions} <= {
-            item.model_dump_json() for item in query.conditions
+            item.model_dump_json() for item in allowed_conditions
         }:
             return False
-        if query.valid_at is not None:
-            return assertion.is_valid_at(query.valid_at) is True
+        if valid_at is not None:
+            return assertion.is_valid_at(valid_at) is True
         return assertion.validity.kind != "interval"
 
     direct_results = [query_assertions(kg, **query.model_dump()) for query in known_queries]
@@ -346,21 +371,31 @@ def build_context_workspace(
         related_entities.add(query.subject)
         if isinstance(query.object, EntityValue):
             related_entities.add(query.object.entity_id)
+    for derivation in rule_derivations or ():
+        related_entities.add(derivation.subject)
 
     direct_assertions: dict[str, Assertion] = {}
     neighbor_assertions: dict[str, Assertion] = {}
-    assertion_queries: dict[str, StructuredQuery] = {}
+    assertion_scopes: dict[str, tuple[datetime | None, DatePoint | None]] = {}
     for query in known_queries:
         for assertion in kg.assertions_as_known_at(query.known_at):
-            if not in_scope(assertion, query):
+            if not in_scope_fields(assertion, query.conditions, query.valid_at):
                 continue
             if assertion.id in direct_ids:
                 direct_assertions[assertion.id] = assertion
-                assertion_queries.setdefault(assertion.id, query)
+                assertion_scopes.setdefault(assertion.id, (query.known_at, query.valid_at))
             object_entity = assertion.object.entity_id if isinstance(assertion.object, EntityValue) else None
             if assertion.subject in related_entities or object_entity in related_entities:
                 neighbor_assertions[assertion.id] = assertion
-                assertion_queries.setdefault(assertion.id, query)
+                assertion_scopes.setdefault(assertion.id, (query.known_at, query.valid_at))
+    if not known_queries and related_entities:
+        for assertion in kg.assertions_as_known_at(scope.known_at):
+            if not in_scope_fields(assertion, scope_conditions, scope.valid_at):
+                continue
+            object_entity = assertion.object.entity_id if isinstance(assertion.object, EntityValue) else None
+            if assertion.subject in related_entities or object_entity in related_entities:
+                neighbor_assertions[assertion.id] = assertion
+                assertion_scopes.setdefault(assertion.id, (scope.known_at, scope.valid_at))
 
     direct_sorted = sorted(direct_assertions.values(), key=lambda item: item.id)
     neighbors_sorted = sorted(neighbor_assertions.values(), key=lambda item: item.id)
@@ -372,6 +407,7 @@ def build_context_workspace(
     for assertion in selected:
         evidence_id = stable_id("evidence", {"context": context_id, "assertion": assertion.id})
         evidence_ids_by_assertion[assertion.id] = evidence_id
+        known_at_val, valid_at_val = assertion_scopes[assertion.id]
         evidence_items.append(ContextEvidence(
             id=evidence_id,
             kind="accepted_assertion" if assertion.polarity == "positive" else "counterevidence",
@@ -383,8 +419,8 @@ def build_context_workspace(
             evidence_reference_ids=assertion.evidence_ids,
             truth_status="confirmed" if assertion.polarity == "positive" else "refuted",
             conditions=assertion.conditions,
-            known_at=assertion_queries[assertion.id].known_at,
-            valid_at=assertion_queries[assertion.id].valid_at,
+            known_at=known_at_val,
+            valid_at=valid_at_val,
             location=scope.location,
         ))
 
@@ -393,13 +429,14 @@ def build_context_workspace(
     for assertion in selected:
         if assertion.id in direct_ids:
             continue
+        known_at_val, valid_at_val = assertion_scopes[assertion.id]
         neighbor_query = StructuredQuery(
             subject=assertion.subject,
             predicate=assertion.predicate,
             object=assertion.object,
             conditions=assertion.conditions,
-            known_at=assertion_queries[assertion.id].known_at,
-            valid_at=assertion_queries[assertion.id].valid_at,
+            known_at=known_at_val,
+            valid_at=valid_at_val,
         )
         neighbor_id = stable_id("premise", neighbor_query.model_dump(mode="json"))
         if neighbor_id not in direct_query_ids:
@@ -409,6 +446,56 @@ def build_context_workspace(
     premises: list[PremiseEntry] = []
     gaps: list[ContextGap] = []
     analysis_status: AnalysisStatus = "complete"
+    has_scope_filter = any([
+        scope.known_at is not None,
+        scope.valid_at is not None,
+        scope.location is not None,
+        bool(scope.conditions),
+    ])
+
+    for derivation in rule_derivations or ():
+        premise_id = stable_id("premise", {"rule_derivation": derivation.model_dump(mode="json")})
+        matched_ids = [
+            aid for aid in derivation.assertion_ids if aid in evidence_ids_by_assertion
+        ]
+        if derivation.truth_status == "confirmed":
+            kind: PremiseKind = "derived"
+            statement = (
+                f"{derivation.subject} {derivation.predicate} (via rule {derivation.rule_id})"
+                if derivation.rule_id
+                else f"{derivation.subject} {derivation.predicate}"
+            )
+        elif derivation.truth_status == "refuted":
+            kind = "counterevidence" if matched_ids else "derived"
+            statement = f"{derivation.subject} {derivation.predicate}"
+        elif derivation.truth_status == "conflicted":
+            analysis_status = "conflicted"
+            kind = "counterevidence" if matched_ids else "unknown"
+            statement = f"{derivation.subject} {derivation.predicate}"
+        else:
+            analysis_status = "incomplete" if analysis_status != "conflicted" else analysis_status
+            kind = "unknown"
+            statement = (
+                f"{derivation.subject} {derivation.predicate} (blocked by {derivation.ab_marker})"
+                if derivation.ab_marker
+                else f"{derivation.subject} {derivation.predicate}"
+            )
+            gap_reason = "scope_mismatch" if has_scope_filter and not derivation.ab_marker else "unknown"
+            gaps.append(ContextGap(
+                id=stable_id("gap", premise_id),
+                description=derivation.reason,
+                premise_id=premise_id,
+                reason=gap_reason,
+            ))
+        premises.append(PremiseEntry(
+            id=premise_id,
+            statement=statement,
+            kind=kind,
+            status=derivation.truth_status,
+            evidence_ids=[evidence_ids_by_assertion[item] for item in matched_ids],
+            conditions=scope_conditions,
+        ))
+
     for query in all_queries:
         result = query_assertions(kg, **query.model_dump())
         premise_id = stable_id("premise", query.model_dump(mode="json"))

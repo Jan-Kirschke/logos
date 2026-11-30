@@ -1,0 +1,190 @@
+- id: revision_a1d4a5f0b4a7014517903aa8
+  assertion_id: assertion_c8f74d7eddd4fc34f5e2122c
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_4e0f8b76a5a3d115edf9b22a
+  supersedes: []
+  retracts: []
+- id: revision_b96d8781e757dcedbe981844
+  assertion_id: assertion_fc9e6788aa2e034bebf2563b
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_27a58889d4ab864f96fe0eb8
+  supersedes: []
+  retracts: []
+- id: revision_f0665833a1e37cabcdab1ffa
+  assertion_id: assertion_d187e438417658134690bb02
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_74bd67373ddaee3bcfd384f3
+  supersedes: []
+  retracts: []
+- id: revision_fbf1bfba3ca2b61ac796fbe5
+  assertion_id: assertion_a9f9f704d08245c4e56983e9
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_c18af6045666bbce549cd01f
+  supersedes: []
+  retracts: []
+- id: revision_523455a03de5c2daea4f3295
+  assertion_id: assertion_7993159e179ddb49f9743e1f
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_05726a2a4b97b88dfdcdc42e
+  supersedes: []
+  retracts: []
+- id: revision_edbe66cb71d5acfa6d6f7138
+  assertion_id: assertion_01438d68380169b61a02bd69
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_802cebe57180960341c10265
+  supersedes: []
+  retracts: []
+- id: revision_e3d435cd9c6632264a2d0e32
+  assertion_id: assertion_1e7cc74f16c15b9bf8bff809
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_7f44c8ce3b6288ac808e57b5
+  supersedes: []
+  retracts: []
+- id: revision_c8d4144c98ee892663565573
+  assertion_id: assertion_edeefe3e6708fd7d4551919e
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_4e8cf268d6d9eb6daa0b50b0
+  supersedes: []
+  retracts: []
+- id: revision_4b81e10dfd5e945df02765d6
+  assertion_id: assertion_0dfb9ec21fad8d0fd331415a
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_20619a173eabbd7477bf9ab0
+  supersedes: []
+  retracts: []
+- id: revision_279bca1ddee1fd4a92fa5c8b
+  assertion_id: assertion_6319ba92985a4004e204d96d
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_7dbc46dc7370689ff3950b89
+  supersedes: []
+  retracts: []
+- id: revision_79fa684d4c90cdf2a9a47208
+  assertion_id: assertion_c974ff1299e7daa38be13be3
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_fbc7c8319f27487a9c9c8f07
+  supersedes: []
+  retracts: []
+- id: revision_8797de5b544b4ffac587f5a5
+  assertion_id: assertion_d9538d00a3690cdb2e1a9b20
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_aaf64869fe68aa7770e311c4
+  supersedes: []
+  retracts: []
+- id: revision_678bde60460d0410c8a0f07f
+  assertion_id: assertion_ec34c925312c1051231a7823
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_71058835a999101fff090191
+  supersedes: []
+  retracts: []
+- id: revision_2524b861620db29b6995699b
+  assertion_id: assertion_0d24e9b96548d64367a2cc78
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_7b972fe6176dc6305fbc206a
+  supersedes: []
+  retracts: []
+- id: revision_b800a98aef67a371d358f33d
+  assertion_id: assertion_2b87ceae580db0c30f4baad0
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_7e4ef5ed0ac601c385f866bd
+  supersedes: []
+  retracts: []
+- id: revision_b90bb3bb6efe22a1c60004c4
+  assertion_id: assertion_7f75d4f162f1198a737d5869
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_a9b2598f281f3fdc4de40ca0
+  - evidence_ca1c30042cef9810711d0449
+  supersedes: []
+  retracts: []
+- id: revision_0cba43c06c90c0ca8128966a
+  assertion_id: assertion_9247fa385c9a8d7a66f9448d
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_ef88e2a96e1a2618a32cdbcf
+  supersedes: []
+  retracts: []
+- id: revision_b145ea76db4d6009211254bd
+  assertion_id: assertion_ea6efd0c186c243730984cfb
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_22eeb03418bf0365a524791e
+  supersedes: []
+  retracts: []
+- id: revision_96175eefdb6e874f0f40cf44
+  assertion_id: assertion_210b63284cb7a122fa5c359f
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_19c9dd8aa84aed69fb6d0e2c
+  supersedes: []
+  retracts: []
+- id: revision_4e66047dcc9b5c329852211a
+  assertion_id: assertion_5518f6b32e3674d99a97e64c
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_54e1823ecca76fe9823d30fe
+  supersedes: []
+  retracts: []
+- id: revision_0593948a93b469f01ca93dff
+  assertion_id: assertion_4eda2c7f1f206598b5b5e986
+  recorded_at: '2026-11-29T22:46:11.016126Z'
+  decision: accepted
+  reason: Legacy assertion migrated; original source references retained.
+  evidence_ids:
+  - evidence_86ecfee3d1b96bf372cfa9fd
+  supersedes: []
+  retracts: []

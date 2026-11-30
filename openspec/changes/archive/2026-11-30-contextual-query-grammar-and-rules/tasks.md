@@ -1,0 +1,14 @@
+## 1. Mehrsprachige und mehrwortige Fragegrammatik
+
+- [x] 1.1 Erweitere [`orchestrator/question.py`](file:///C:/Users/jan-k/coding/logos/orchestrator/question.py) auf mehrwortige, bindestrich- und umlauthaltige Entitätsnamen (`White Stork`, `VW Golf`, `Großer Tümmler`, `Airbus A320`) in `Can/Does/Has/Is` sowie auf deutsche Muster (`Kann`, `Fliegt`, `Schwimmt`, `Ist ... ein/eine ...`, `Hat ...`) samt DE->EN-Verb-Mapping; verifiziere mittels Unit-Tests, dass sowohl bestehende ASCII-Fragen als auch neue Mehrwort-/DE-Fragen geparst und ungültige Eingaben weiterhin als `None`/`parse_error` abgewiesen werden.
+- [x] 1.2 Ergänze falls nötig eine saubere Disambiguierung für mehrwortige Entitäts- und Prädikat-Surfaces im Zusammenspiel mit `Orchestrator._parse_question_surfaces` und [`Grounder`](file:///C:/Users/jan-k/coding/logos/m1/grounder.py); verifiziere mit Offline-Tests auf den realen Domänen-Entitäten (`chicken`, `white stork`, `VW Golf`, `Großer Tümmler`, `Weißer Hai`).
+
+## 2. Defeasible-Rule- und Scope-Unterstützung in `ask_with_context`
+
+- [x] 2.1 Erweitere [`build_context_workspace`](file:///C:/Users/jan-k/coding/logos/orchestrator/context_workspace.py) und [`Orchestrator.ask_with_context`](file:///C:/Users/jan-k/coding/logos/orchestrator/pipeline.py), sodass gegroundete `DefeasibleRule`-Abfragen symbolische Regelableitungen und blockierende Ausnahmen (`ab_*`) als `PremiseEntry` (`kind="derived"` bzw. `status="unknown"` mit `ContextGap`) im Snapshot abbilden, ohne globale Fakten zu mutieren oder Ableitungen als unabhängige Evidenz zu zählen; verifiziere u. a. `Can white stork fly?` (`confirmed`), `Can chicken fly?` (`unknown`, `holds=None`) und `Does model_s burns_fuel?` (`unknown`).
+- [x] 2.2 Ergänze optionale Scope-Parameter (`known_at`, `valid_at`, `location`) in [`m3/tools.py`](file:///C:/Users/jan-k/coding/logos/m3/tools.py) (`ask_with_context`) und [`m3/mcp_server.py`](file:///C:/Users/jan-k/coding/logos/m3/mcp_server.py) bei voller Rückwärtskompatibilität für `ask_with_context(question)`; verifiziere über Tests in `m3/test_mcp_server.py` und `orchestrator/test_query_contract.py`, dass gültige Scopes den Workspace filtern und ungültige/unbekannte Orts- oder Zeitangaben geschlossen ohne Snapshot fehlschlagen.
+
+## 3. Pi-Skill, Dokumentation und Gesamtverifikation
+
+- [x] 3.1 Aktualisiere [`.pi/skills/context-workspace/SKILL.md`](file:///C:/Users/jan-k/coding/logos/.pi/skills/context-workspace/SKILL.md), [`README.md`](file:///C:/Users/jan-k/coding/logos/README.md) und [`DOCS.md`](file:///C:/Users/jan-k/coding/logos/DOCS.md) auf die erweiterten DE/EN-Muster, Mehrwort-Entitäten, Defeasible-Rule-Unterstützung und optionalen `known_at`/`valid_at`/`location`-Parameter.
+- [x] 3.2 Führe `uv run ruff check`, `uv run pytest -q` (offline), `uv run python -m m3.verify` sowie `openspec validate contextual-query-grammar-and-rules --strict` aus und prüfe die Abnahme.

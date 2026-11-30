@@ -1,152 +1,195 @@
-# Cars -------------------------------------------------------------------
 - id: corolla
-  labels: [Toyota Corolla]
+  labels:
+  - Toyota Corolla
   instanceOf: car
 - id: mustang
-  labels: [Ford Mustang]
+  labels:
+  - Ford Mustang
   instanceOf: car
 - id: beetle_car
-  labels: [VW Beetle]
+  labels:
+  - VW Beetle
   instanceOf: car
 - id: model_s
-  labels: [Tesla Model S]
+  labels:
+  - Tesla Model S
   instanceOf: car
   description: Battery-electric sedan; defeats the burn-fuel default.
   abnormalFor:
   - motor_vehicles_burn_fuel
-  hasProperty:
-  - property: electric_powertrain
-    source_ref: source_ev_battery_review
-    source_version: 1.0.0
 - id: leaf_car
-  labels: [Nissan Leaf]
+  labels:
+  - Nissan Leaf
   instanceOf: car
   abnormalFor:
   - motor_vehicles_burn_fuel
-  hasProperty:
-  - property: electric_powertrain
-    sources:
-    - engineering_handbook
 - id: prius
-  labels: [Toyota Prius]
+  labels:
+  - Toyota Prius
   instanceOf: car
   description: Hybrid; still burns fuel, so the default is NOT defeated.
-# Trucks -----------------------------------------------------------------
 - id: f150
-  labels: [Ford F-150]
+  labels:
+  - Ford F-150
   instanceOf: truck
 - id: tesla_semi
-  labels: [Tesla Semi]
+  labels:
+  - Tesla Semi
   instanceOf: truck
   abnormalFor:
   - motor_vehicles_burn_fuel
-  hasProperty:
-  - property: electric_powertrain
-    source_ref: source_ev_battery_review
-    source_version: 1.0.0
-# Motorcycles ------------------------------------------------------------
 - id: harley
-  labels: [Harley-Davidson]
+  labels:
+  - Harley-Davidson
   instanceOf: motorcycle
 - id: vespa
-  labels: [Vespa]
+  labels:
+  - Vespa
   instanceOf: motorcycle
-# Trains -----------------------------------------------------------------
 - id: ice_train
-  labels: [ICE High-Speed Train]
+  labels:
+  - ICE High-Speed Train
   instanceOf: train
   abnormalFor:
   - motor_vehicles_burn_fuel
-  hasProperty:
-  - property: electric_powertrain
-    sources:
-    - engineering_handbook
 - id: maglev
-  labels: [Maglev Train]
+  labels:
+  - Maglev Train
   instanceOf: train
   description: Magnetically levitated and electric -- defeats BOTH defaults.
   abnormalFor:
   - vehicles_have_wheels
   - motor_vehicles_burn_fuel
-  hasProperty:
-  - property: electric_powertrain
-    source_ref: source_ev_battery_review
-    source_version: 1.0.0
-# Bicycles (human-powered: have wheels, but no engine so no burn-fuel rule)
 - id: penny_farthing
-  labels: [Penny-farthing]
+  labels:
+  - Penny-farthing
   instanceOf: bicycle
 - id: mountain_bike
-  labels: [Mountain Bike]
+  labels:
+  - Mountain Bike
   instanceOf: bicycle
 - id: unicycle
-  labels: [Unicycle]
+  labels:
+  - Unicycle
   instanceOf: bicycle
-# Sleds (no wheels) ------------------------------------------------------
 - id: rosebud
-  labels: [Rosebud]
+  labels:
+  - Rosebud
   instanceOf: sled
   abnormalFor:
   - vehicles_have_wheels
 - id: toboggan
-  labels: [Toboggan]
+  labels:
+  - Toboggan
   instanceOf: sled
   abnormalFor:
   - vehicles_have_wheels
-# Tracked (tracks, not wheels) ------------------------------------------
 - id: m1_abrams
-  labels: [M1 Abrams]
+  labels:
+  - M1 Abrams
   instanceOf: tracked_vehicle
   abnormalFor:
   - vehicles_have_wheels
 - id: bulldozer
-  labels: [Bulldozer]
+  labels:
+  - Bulldozer
   instanceOf: tracked_vehicle
   abnormalFor:
   - vehicles_have_wheels
-# Watercraft (no wheels) -------------------------------------------------
 - id: pinta
-  labels: [Pinta]
+  labels:
+  - Pinta
   instanceOf: sailboat
   abnormalFor:
   - vehicles_have_wheels
 - id: santa_maria
-  labels: [Santa Maria]
+  labels:
+  - Santa Maria
   instanceOf: sailboat
   abnormalFor:
   - vehicles_have_wheels
 - id: bass_boat
-  labels: [Bass Boat]
+  labels:
+  - Bass Boat
   instanceOf: motorboat
   abnormalFor:
   - vehicles_have_wheels
 - id: old_town
-  labels: [Old Town Canoe]
+  labels:
+  - Old Town Canoe
   instanceOf: canoe
   abnormalFor:
   - vehicles_have_wheels
-# Aircraft ---------------------------------------------------------------
-# Airplanes DO have wheels (landing gear) -> default fires, no exception.
 - id: cessna
-  labels: [Cessna 172]
+  labels:
+  - Cessna 172
   instanceOf: airplane
 - id: spirit_of_st_louis
-  labels: [Spirit of St. Louis]
+  labels:
+  - Spirit of St. Louis
   instanceOf: airplane
-# Helicopters rest on skids -> exception.
 - id: huey
-  labels: [Bell UH-1 Huey]
+  labels:
+  - Bell UH-1 Huey
   instanceOf: helicopter
   abnormalFor:
   - vehicles_have_wheels
 - id: robinson_r44
-  labels: [Robinson R44]
+  labels:
+  - Robinson R44
   instanceOf: helicopter
   abnormalFor:
   - vehicles_have_wheels
-# Gliders land on a skid -> exception.
 - id: schweizer
-  labels: [Schweizer Glider]
+  labels:
+  - Schweizer Glider
   instanceOf: glider
   abnormalFor:
   - vehicles_have_wheels
+- id: golf_car
+  labels:
+  - VW Golf
+  - Volkswagen Golf
+  instanceOf: car
+  description: Compact combustion-engine passenger car; has wheels and burns fuel.
+  external_ids:
+    wikidata: Q247
+- id: cargo_bike
+  labels:
+  - Cargo Bike
+  - Lastenfahrrad
+  - Lastenrad
+  instanceOf: bicycle
+  description: Human-powered freight bicycle; has wheels and no combustion engine.
+  external_ids:
+    wikidata: Q1869364
+- id: kayak
+  labels:
+  - Sea Kayak
+  - Kajak
+  - Seekajak
+  instanceOf: canoe
+  description: Paddle-driven watercraft without wheels.
+  abnormalFor:
+  - vehicles_have_wheels
+  external_ids:
+    wikidata: Q115467
+- id: tram_e
+  labels:
+  - Electric Tram
+  - Straßenbahn
+  instanceOf: train
+  description: Rail-guided urban electric train; rolls on steel wheels without burning
+    fuel.
+  abnormalFor:
+  - motor_vehicles_burn_fuel
+  external_ids:
+    wikidata: Q2625479
+- id: airbus_a320
+  labels:
+  - Airbus A320
+  - A320
+  instanceOf: airplane
+  description: Commercial jetliner equipped with wheeled landing gear.
+  external_ids:
+    wikidata: Q18784360

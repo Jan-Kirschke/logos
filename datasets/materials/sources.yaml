@@ -26,3 +26,14 @@
     citations: 640
     impact_factor: 8.4
     peer_reviewed: true
+- id: wikidata_seed_materials_wikidata_seed
+  type: manual
+  url: https://www.wikidata.org/
+  title: Wikidata seed materials-wikidata-seed
+  authors:
+  - Wikidata contributors
+  publish_date: '2026-11-29'
+  retrieved_date: '2026-11-29'
+  version: 0.1.0
+  metrics:
+    peer_reviewed: false

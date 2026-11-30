@@ -1,148 +1,114 @@
-# Concrete animal entities. Same individuals as in the spike, plus a
-# few extras to demonstrate hasProperty / lacksProperty.
-
-# --- Birds that fly via the default rule ---
 - id: tweety
-  labels: [Tweety, "Tweety the Sparrow"]
+  labels:
+  - Tweety
+  - Tweety the Sparrow
   instanceOf: sparrow
-
 - id: eddie
-  labels: [Eddie]
+  labels:
+  - Eddie
   instanceOf: eagle
-
 - id: rocky
-  labels: [Rocky]
+  labels:
+  - Rocky
   instanceOf: robin
-
-# --- Birds that are exceptions to the flight default ---
 - id: pingu
-  labels: [Pingu, Pinguin]
+  labels:
+  - Pingu
+  - Pinguin
   instanceOf: penguin
-  abnormalFor: [birds_fly]
-  hasProperty:
-    - property: swims
-      sources: [wikipedia, britannica]
-      confidence: 0.99
-  lacksProperty:
-    - property: flight_ability
-      sources: [ornithology_handbook]
-      confidence: 0.99
-
+  abnormalFor:
+  - birds_fly
 - id: strauss
-  labels: [Strauss, Ostrich]
+  labels:
+  - Strauss
+  - Ostrich
   instanceOf: ostrich
-  abnormalFor: [birds_fly]
-  lacksProperty:
-    - property: flight_ability
-      sources: [ornithology_handbook]
-
+  abnormalFor:
+  - birds_fly
 - id: kira
-  labels: [Kira]
+  labels:
+  - Kira
   instanceOf: kiwi
-  abnormalFor: [birds_fly]
-  lacksProperty:
-    - property: flight_ability
-      sources: [ornithology_handbook]
-
-# --- Mammals ---
+  abnormalFor:
+  - birds_fly
 - id: perry
-  labels: [Perry, Schnabeltier]
+  labels:
+  - Perry
+  - Schnabeltier
   instanceOf: platypus
-  abnormalFor: [mammals_live_birth]
-  hasProperty:
-    - property: lays_eggs
-      sources: [monotreme_research]
-
+  abnormalFor:
+  - mammals_live_birth
 - id: batman
-  labels: [Batman]
+  labels:
+  - Batman
   instanceOf: bat
-  hasProperty:
-    - property: flight_ability
-      sources: [chiroptera_basics]
-  # Bats are mammals that fly. Cross-default handling (bats override the
-  # mammal-non-flight default) requires a richer rule schema; deferred
-  # to M3 V2. For now, batman just has the flight_ability property.
-
 - id: rex
-  labels: [Rex]
+  labels:
+  - Rex
   instanceOf: dog
-
-# --- A bird whose species is not recorded ---
 - id: mystery_bird
-  labels: ["Mystery Bird"]
+  labels:
+  - Mystery Bird
   instanceOf: bird
-  description: |
-    An entity known only to be a bird, with no recorded species. Useful
+  description: 'An entity known only to be a bird, with no recorded species. Useful
+
     test case: with no ab_fly marker, the default rule should still fire
+
     and derive can_fly(mystery_bird).
 
-# ----------------------------------------------------------------------
-# Extra entities so the LNN training set is non-trivially sized.
-# These are deliberately repetitive within each species so the model
-# sees several examples of the same class structure.
-# ----------------------------------------------------------------------
-
-# Sparrows (default: can fly)
+    '
 - id: jack
   instanceOf: sparrow
 - id: jill
   instanceOf: sparrow
 - id: chirpy
   instanceOf: sparrow
-
-# Eagles
 - id: aquila
   instanceOf: eagle
 - id: spirit
   instanceOf: eagle
-
-# Robins
 - id: ruby
   instanceOf: robin
 - id: redbreast
   instanceOf: robin
-
-# Penguins (exceptions to birds_fly)
 - id: emperor
   instanceOf: penguin
-  abnormalFor: [birds_fly]
+  abnormalFor:
+  - birds_fly
 - id: gentoo
   instanceOf: penguin
-  abnormalFor: [birds_fly]
+  abnormalFor:
+  - birds_fly
 - id: rockhopper
   instanceOf: penguin
-  abnormalFor: [birds_fly]
-
-# Ostriches (exceptions to birds_fly)
+  abnormalFor:
+  - birds_fly
 - id: big_bird
   instanceOf: ostrich
-  abnormalFor: [birds_fly]
+  abnormalFor:
+  - birds_fly
 - id: speedy
   instanceOf: ostrich
-  abnormalFor: [birds_fly]
-
-# Kiwis (exceptions to birds_fly)
+  abnormalFor:
+  - birds_fly
 - id: kiwifruit
   instanceOf: kiwi
-  abnormalFor: [birds_fly]
+  abnormalFor:
+  - birds_fly
 - id: kiwiwi
   instanceOf: kiwi
-  abnormalFor: [birds_fly]
-
-# Dogs (mammals, default: live birth, can't fly)
+  abnormalFor:
+  - birds_fly
 - id: buddy
   instanceOf: dog
 - id: max
   instanceOf: dog
 - id: bella
   instanceOf: dog
-
-# Platypus (mammal exception to live_birth)
 - id: oscar
   instanceOf: platypus
-  abnormalFor: [mammals_live_birth]
-
-# Bats (mammals, default: live birth, but cross-default for flight)
+  abnormalFor:
+  - mammals_live_birth
 - id: dracula
   instanceOf: bat
 - id: vespera

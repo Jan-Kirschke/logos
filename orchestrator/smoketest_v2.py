@@ -9,6 +9,7 @@ from pathlib import Path
 
 from m3.build_asp import get_assertion_weight
 from m3.loader import load_kg
+from m3.reputation import SourceEvaluator
 from m3.tools import query
 from orchestrator.agent import InvestigativeAgent
 
@@ -25,7 +26,22 @@ def main() -> int:
 
     print("LOGOS -- SAFE LEGACY RESEARCH SMOKE TEST")
     pingu = kg.entities["pingu"]
-    expect("baseline assertion score", get_assertion_weight(pingu.hasProperty[0], kg) == 61)
+    if pingu.hasProperty:
+        baseline_score = get_assertion_weight(pingu.hasProperty[0], kg)
+    else:
+        pingu_assertion = next(
+            item for item in kg.assertions if item.subject == "pingu" and item.predicate == "swims"
+        )
+        evidence_by_id = {item.id: item for item in kg.evidence}
+        baseline_score = int(
+            max(
+                SourceEvaluator().calculate_sts(kg.sources[evidence_by_id[eid].work_id])
+                for eid in pingu_assertion.evidence_ids
+                if eid in evidence_by_id and evidence_by_id[eid].work_id in kg.sources
+            )
+            * 100
+        )
+    expect("baseline assertion score", baseline_score == 61)
     expect("baseline symbolic query", query("has_swims", "pingu").get("holds") is True)
 
     old_key = os.environ.pop("SERPER_API_KEY", None)

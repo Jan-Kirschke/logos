@@ -6,6 +6,9 @@ See README for Claude Code integration. DOCS.md 2.2.9.
 
 from __future__ import annotations
 
+import contextlib
+import sys
+
 from mcp.server.fastmcp import FastMCP
 
 from . import tools
@@ -105,6 +108,37 @@ def query_assertions(
         known_at=known_at,
         valid_at=valid_at,
     )
+
+
+@mcp.tool(
+    description=(
+        "Answer a supported natural-language question (direct KG property or "
+        "defeasible rule), create and save a reproducible Context Workspace "
+        "snapshot, and return the answer status, compact workspace summary, "
+        "context_id, and SHA-256 fingerprint. Optional known_at, valid_at, and "
+        "location parameters scope the workspace and fail closed without saving "
+        "when invalid or unknown."
+    )
+)
+def ask_with_context(
+    question: str,
+    known_at: str | None = None,
+    valid_at: dict | None = None,
+    location: str | None = None,
+) -> dict:
+    """Args:
+        question: Supported EN/DE natural-language yes/no question about a KG entity and property or defeasible rule.
+        known_at: Optional ISO-8601 timestamp with timezone (e.g. '2025-01-01T00:00:00Z').
+        valid_at: Optional DatePoint dict (e.g. {'value': '2020', 'precision': 'year'}).
+        location: Optional KG entity ID or label for 'located_in' filtering.
+    """
+    with contextlib.redirect_stdout(sys.stderr):
+        return tools.ask_with_context(
+            question,
+            known_at=known_at,
+            valid_at=valid_at,
+            location=location,
+        )
 
 
 @mcp.tool(

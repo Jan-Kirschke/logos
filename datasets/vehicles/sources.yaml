@@ -1,6 +1,6 @@
 - id: engineering_handbook
   type: academic_paper
-  title: "Marks' Standard Handbook for Mechanical Engineers"
+  title: Marks' Standard Handbook for Mechanical Engineers
   authors:
   - Avallone, E. A.
   - Baumeister, T.
@@ -28,3 +28,14 @@
     impact_factor: 3.3
     domain_authority: 82
     peer_reviewed: true
+- id: wikidata_seed_vehicles_wikidata_seed
+  type: manual
+  url: https://www.wikidata.org/
+  title: Wikidata seed vehicles-wikidata-seed
+  authors:
+  - Wikidata contributors
+  publish_date: '2026-11-29'
+  retrieved_date: '2026-11-29'
+  version: 0.1.0
+  metrics:
+    peer_reviewed: false

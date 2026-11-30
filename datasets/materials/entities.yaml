@@ -1,116 +1,216 @@
-# Alkali metals ----------------------------------------------------------
 - id: lithium
-  labels: [Lithium, Li]
+  labels:
+  - Lithium
+  - Li
   instanceOf: alkali_metal
 - id: sodium
-  labels: [Sodium, Na]
+  labels:
+  - Sodium
+  - Na
   instanceOf: alkali_metal
 - id: potassium
-  labels: [Potassium, K]
+  labels:
+  - Potassium
+  - K
   instanceOf: alkali_metal
 - id: cesium
-  labels: [Cesium, Cs]
+  labels:
+  - Cesium
+  - Cs
   instanceOf: alkali_metal
-  description: Melts at 28 C; still solid at a cool room temperature, so not marked abnormal.
-# Transition metals ------------------------------------------------------
+  description: Melts at 28 C; still solid at a cool room temperature, so not marked
+    abnormal.
 - id: iron
-  labels: [Iron, Fe]
+  labels:
+  - Iron
+  - Fe
+  - Eisen
   instanceOf: transition_metal
-  hasProperty:
-  - property: biologically_essential
-    source_ref: source_iron_biochemistry
-    source_version: 1.0.0
+  external_ids:
+    wikidata: Q677
 - id: copper
-  labels: [Copper, Cu]
+  labels:
+  - Copper
+  - Cu
+  - Kupfer
   instanceOf: transition_metal
+  external_ids:
+    wikidata: Q753
 - id: gold
-  labels: [Gold, Au]
+  labels:
+  - Gold
+  - Au
   instanceOf: transition_metal
 - id: silver
-  labels: [Silver, Ag]
+  labels:
+  - Silver
+  - Ag
+  - Silber
   instanceOf: transition_metal
+  external_ids:
+    wikidata: Q1090
 - id: zinc
-  labels: [Zinc, Zn]
+  labels:
+  - Zinc
+  - Zn
   instanceOf: transition_metal
 - id: titanium
-  labels: [Titanium, Ti]
+  labels:
+  - Titanium
+  - Ti
   instanceOf: transition_metal
 - id: tungsten
-  labels: [Tungsten, W]
+  labels:
+  - Tungsten
+  - W
   instanceOf: transition_metal
 - id: mercury
-  labels: [Mercury, Hg]
+  labels:
+  - Mercury
+  - Hg
+  - Quecksilber
   instanceOf: transition_metal
-  description: Liquid at room temperature -- the canonical exception to the metal-solid default.
+  description: Liquid at room temperature -- the canonical exception to the metal-solid
+    default.
   abnormalFor:
   - metals_solid_at_room_temp
-# Post-transition metals -------------------------------------------------
+  external_ids:
+    wikidata: Q925
+- id: platinum
+  labels:
+  - Platinum
+  - Pt
+  - Platin
+  instanceOf: transition_metal
+  description: Dense noble transition metal, solid at room temperature.
+  external_ids:
+    wikidata: Q880
 - id: aluminium
-  labels: [Aluminium, Al]
+  labels:
+  - Aluminium
+  - Al
   instanceOf: post_transition_metal
 - id: lead
-  labels: [Lead, Pb]
+  labels:
+  - Lead
+  - Pb
   instanceOf: post_transition_metal
 - id: tin
-  labels: [Tin, Sn]
+  labels:
+  - Tin
+  - Sn
   instanceOf: post_transition_metal
-# Nonmetals --------------------------------------------------------------
+- id: gallium
+  labels:
+  - Gallium
+  - Ga
+  instanceOf: post_transition_metal
+  description: Melts at 29.8 C; solid at standard 20 C room temperature, balanced
+    contrast to mercury.
+  external_ids:
+    wikidata: Q861
 - id: carbon
-  labels: [Carbon, C]
+  labels:
+  - Carbon
+  - C
+  - Kohlenstoff
   instanceOf: nonmetal
-  description: Graphite allotrope conducts electricity -- exception to the nonmetal-insulator default.
+  description: Graphite allotrope conducts electricity -- exception to the nonmetal-insulator
+    default.
   abnormalFor:
   - nonmetals_insulate
-  hasProperty:
-  - property: biologically_essential
-    sources:
-    - crc_handbook_chemistry
+  external_ids:
+    wikidata: Q623
 - id: silicon
-  labels: [Silicon, Si]
+  labels:
+  - Silicon
+  - Si
+  - Silizium
   instanceOf: nonmetal
-  description: Semiconductor -- conducts under the right conditions, so exception to the insulator default.
+  description: Semiconductor -- conducts under the right conditions, so exception
+    to the insulator default.
   abnormalFor:
   - nonmetals_insulate
+  external_ids:
+    wikidata: Q670
+- id: germanium
+  labels:
+  - Germanium
+  - Ge
+  instanceOf: nonmetal
+  description: Metalloid semiconductor -- conducts electricity, exception to the nonmetal-insulator
+    default.
+  abnormalFor:
+  - nonmetals_insulate
+  external_ids:
+    wikidata: Q867
+- id: selenium
+  labels:
+  - Selenium
+  - Se
+  instanceOf: nonmetal
+  description: Photoconductive nonmetal that insulates in the dark at room temperature.
 - id: sulfur
-  labels: [Sulfur, S]
+  labels:
+  - Sulfur
+  - S
+  - Schwefel
   instanceOf: nonmetal
+  external_ids:
+    wikidata: Q682
 - id: phosphorus
-  labels: [Phosphorus, P]
+  labels:
+  - Phosphorus
+  - P
   instanceOf: nonmetal
-  hasProperty:
-  - property: biologically_essential
-    sources:
-    - crc_handbook_chemistry
 - id: nitrogen
-  labels: [Nitrogen, N]
+  labels:
+  - Nitrogen
+  - N
+  - Stickstoff
   instanceOf: nonmetal
+  external_ids:
+    wikidata: Q627
 - id: oxygen
-  labels: [Oxygen, O]
+  labels:
+  - Oxygen
+  - O
+  - Sauerstoff
   instanceOf: nonmetal
-  hasProperty:
-  - property: biologically_essential
-    sources:
-    - crc_handbook_chemistry
-# Halogens ---------------------------------------------------------------
+  external_ids:
+    wikidata: Q629
 - id: fluorine
-  labels: [Fluorine, F]
+  labels:
+  - Fluorine
+  - F
   instanceOf: halogen
 - id: chlorine
-  labels: [Chlorine, Cl]
+  labels:
+  - Chlorine
+  - Cl
   instanceOf: halogen
 - id: bromine
-  labels: [Bromine, Br]
+  labels:
+  - Bromine
+  - Br
   instanceOf: halogen
 - id: iodine
-  labels: [Iodine, I]
+  labels:
+  - Iodine
+  - I
   instanceOf: halogen
-# Noble gases ------------------------------------------------------------
 - id: helium
-  labels: [Helium, He]
+  labels:
+  - Helium
+  - He
   instanceOf: noble_gas
 - id: neon
-  labels: [Neon, Ne]
+  labels:
+  - Neon
+  - Ne
   instanceOf: noble_gas
 - id: argon
-  labels: [Argon, Ar]
+  labels:
+  - Argon
+  - Ar
   instanceOf: noble_gas

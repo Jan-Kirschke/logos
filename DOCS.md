@@ -250,6 +250,9 @@ FastMCP-Wrapper. Tools sind als reine Python-Funktionen testbar (via
 | `list_concepts()` | Concept-Hierarchie als parent→children mapping + roots |
 | `list_rules()` | Alle defeasible rules mit bekannten Ausnahmen |
 | `query(predicate, entity=None)` | Defeasible-Inferenz via Clingo; entity-optional. Mit entity: holds + reason. Ohne entity: alle Entities für die predicate gilt |
+| `query_assertions(subject, predicate, ...)` | Direkte kanonische Assertions-Abfrage mit optionalem Objekt, Bedingungen, `known_at` und `valid_at` |
+| `ask_with_context(question, known_at=None, valid_at=None, location=None)` | Parst & groundet unterstützte EN/DE-Ja/Nein-Fragen (inkl. Mehrwort-Entitäten, KG-Properties und `DefeasibleRule`-Ableitungen mit optionalem Zeit-/Orts-Scope), speichert einen Context-Workspace-Snapshot und liefert Antwortstatus, `workspace_summary`, `context_id` und `fingerprint` (bei Parse-/Grounding-/Scope-/Query-Fehlern ohne Snapshot) |
+| `context_workspace_report(context_id, fingerprint)` | Liest den gespeicherten Context-Workspace-Auditbericht anhand von `context_id` und SHA-256-`fingerprint` |
 | `query_cypher(cypher)` | Read-only Cypher-Pass-through gegen KuzuDB; Writes werden geblockt |
 
 #### 2.2.10 Domain hinzufügen
@@ -531,22 +534,22 @@ anderen Module, gibt eine strukturierte Antwort mit Audit-Trace.
 
 #### 2.5.1 Frage-Parser (`orchestrator/question.py`)
 
-Subset des M1-Parsers, spezialisiert auf yes/no-Fragen. Unterstützte
-Muster:
-- `Can X Y?` → surface `"can Y"`
-- `Does X Y?` → surface `"Y"`
-- `Is X a Y?` → surface `"Y"`
-- `Has X Y?` → surface `"Y"`
-- `Kann X Y?` (Deutsch) → mit DE→EN-Verb-Mapping, surface `"can <verb_en>"`
-- `Fliegt X?` → surface `"can fly"`
+Subset des M1-Parsers, spezialisiert auf kompakte EN/DE-Ja/Nein-Fragen. Unterstützt mehrwortige, bindestrich- und umlauthaltige Entitätsnamen (`White Stork`, `VW Golf`, `Großer Tümmler`, `Weißer Hai`, `Airbus A320`) sowie zusammengesetzte Prädikatsphrasen (`_MULTI_WORD_PREDICATES`, längste zuerst):
 
-Mapping deutsch→englisch ist auf der `_DE_TO_EN_VERBS`-dict beschränkt
-(fliegen, schwimmen, atmen). Das ist V1-Patch bis das LLM-Frontend
-multilingual ist.
+- `Can X Y?` → surface `"can Y"` bzw. normalisiertes Prädikat (`swims`, `flight_ability`, `can fly`, …)
+- `Kann X Y?` (Deutsch) → mit `_DE_TO_EN_VERBS`-Mapping (`fliegen`, `schwimmen`, `atmen`, `brennen`, `verbrennen`, `isolieren`, `legen`, `leiten`), surface `"can <verb_en>"` bzw. kanonisch (z. B. `swim` → `swims`)
+- `Does/Do X Y?` und `Does/Do X have Y?` → surface `"Y"` (inkl. Mehrwort-Prädikate wie `burns_fuel`, `has_wheels`, `lays_eggs`)
+- `Has/Have X Y?` und `Hat/Haben X Y?` → surface `"Y"` (mit DE→EN-Mapping)
+- `Is X a/an Y?`, `Ist X ein/eine/... Y?` sowie `Is/Ist X Y?` → surface `"Y"` (mit `_DE_TO_EN_PREDICATES`-Mapping wie `kaltblütig` → `cold_blooded`, `giftig` → `venomous`, `elektroantrieb` → `electric_powertrain`, …)
+- `Fliegt X?` / `Kann_fliegen X?` → surface `"can fly"`
+- `Schwimmt X?` / `Kann_schwimmen X?` → surface `"swims"`
+
+Mehrkausale Konstruktionen mit Konnektoren oder Nebensätzen (`and`, `or`, `und`, `oder`, `if`, `when`, `weil`, `wenn`, Komma/Semikolon usw.) werden sowohl auf Satzebene als auch innerhalb extrahierter Entity-/Prädikat-Teile strikt abgewiesen.
 
 | Funktion | Beschreibung |
 | --- | --- |
-| `parse_question(text)` | Versucht alle Patterns sequenziell; gibt `ParsedQuestion(predicate_surface, entity_surface, raw)` oder None |
+| `parse_question(text)` | Versucht alle Patterns sequenziell; gibt `ParsedQuestion(predicate_surface, entity_surface, raw)` oder `None` zurück |
+| `candidate_question_splits(text)` | Liefert alternative `(entity, predicate)`-Splits für mehrwortige Fragekörper zur eindeutigen Grounding-Disambiguierung in `Orchestrator` |
 
 #### 2.5.2 Trace und Answer (`orchestrator/trace.py`)
 
@@ -589,10 +592,12 @@ Logik:
 | `_reconcile(clingo_holds, p, sigma)` | Gibt (flag, human-readable assessment) zurück |
 | `Orchestrator.__init__(grounder=None)` | Holds grounder + KG |
 | `Orchestrator.ask(question, run_lnn=True)` | Hauptpfad: 7 Schritte (parse → ground → asp_predicate → clingo → lnn → reconcile → format). Jeder Schritt ein TraceEvent |
+| `Orchestrator.ask_with_context(question, *, known_at=None, valid_at=None, location=None, ...)` | Teilt Parse, Grounding (inkl. `candidate_question_splits`-Disambiguierung) und `StructuredQuery`, unterstützt sowohl KG-Properties als auch `DefeasibleRule`-Ableitungen (`derived` bzw. `ab_*` als `unknown`), wendet optionale Zeit-/Orts-Scopes geschlossen an und speichert bei Erfolg über `WorkspaceStore` (bei Parse-/Grounding-/Scope-/Query-Fehlern ohne Snapshot) |
 | `Orchestrator._asp_predicate_for(symbol_id)` | Mapping grounded symbol → ASP predicate name: Rule → consequent_predicate, Property → has_<id>, Concept → concept id |
 | `Orchestrator._ungrounded_answer(...)` | Fallback wenn parse/ground/clingo fehlschlagen |
 | `Orchestrator._format_human_answer(...)` | NL-Antwort aus Clingo-Reason + Reconcile-Message |
 | `ask(question)` | Convenience: nutzt Default-Singleton |
+| `ask_with_context(question, *, known_at=None, valid_at=None, location=None, ...)` | Convenience für `Orchestrator.ask_with_context` über den Default-Singleton |
 
 #### 2.5.5 Smoke-Test (`orchestrator/smoketest.py`)
 
@@ -602,10 +607,10 @@ applies), out-of-grammar, unknown entity.
 
 #### 2.5.6 Neuen Frage-Pattern hinzufügen
 
-1. Regex in `question.py` definieren
-2. Handler-Block in `parse_question()`
-3. Test-Case in `smoketest.py`
-4. Falls neues Verb-Mapping: in `_DE_TO_EN_VERBS` ergänzen
+1. Regex in `orchestrator/question.py` definieren (vor `RE_IS_BODY` einordnen, falls ein expliziter Artikel oder ein unäres Muster Vorrang braucht)
+2. Handler-Block in `parse_question()` (und bei Bedarf `_split_trailing_body` / `candidate_question_splits`)
+3. Unit-Test in `orchestrator/test_question.py` sowie End-to-End-Case in `smoketest.py`
+4. Falls neues Mehrwort-Prädikat oder Verb-/Adjektiv-Mapping: in `_MULTI_WORD_PREDICATES`, `_DE_TO_EN_VERBS` bzw. `_DE_TO_EN_PREDICATES` ergänzen
 
 ### 2.5.7 LIR Parser (`lnn/lir_parser.py`)
 
@@ -669,20 +674,27 @@ InvestigativeAgent, rebuildet + retraint.
 ### 2.5.12 Safe Knowledge Growth (`orchestrator/knowledge_growth.py`)
 
 **Zweck:** Kontrolliertes autonomes Wachstum über Google-Scholar-Suche, ohne
-direkte ungeprüfte Schreibzugriffe des LLM auf den Knowledge Graph.
+direkte ungeprüfte Schreibzugriffe des LLM auf den Knowledge Graph. CLI (`main()`)
+und `create_growth_service()` teilen sich `Grounder`, `build_kg_context`
+(`--max-context-nodes`, `--max-context-chars`), opt-in `document_loader`
+(`--fetch-documents` / `LOGOS_ENABLE_DOCUMENT_FETCH=1`) sowie den atomaren
+Publikationspfad über `stage_build` und `Publisher.publish(...)`.
 
 | Öffentliche Schnittstelle | Beschreibung |
 | --- | --- |
 | `CandidateRepository` | Akkumuliert Evidenz pro normalisierter Aussage als auditierbares YAML unter `candidates/` |
 | `SerperScholarSearch.search(query, limit)` | Liefert verlinkte Publikationen aus dem Scholar-Endpunkt |
-| `OpenAIClaimExtractor.extract(topic, papers)` | Extrahiert nur strukturierte Aussagen und Textbelege; entscheidet nicht über Freigaben |
-| `PromotionPolicy.evaluate(candidate)` | Prüft Unabhängigkeit, Peer Review, STS, Gesamtkonfidenz und Konfliktmarge deterministisch |
-| `GrowthService.run(topics, config)` | Erzwingt Domain-Modus, Anfrage-/Paper-/Promotionsbudgets und `dry_run` |
-| `YamlFactPromoter.promote(candidate, confidence)` | Schreibt ausschließlich freigegebene Fakten samt versionierten Quellen und Links |
+| `OpenAIClaimExtractor.extract(topic, papers)` | Extrahiert nur strukturierte Aussagen und Textbelege (mit KG-Kontext aus `build_kg_context`); entscheidet nicht über Freigaben |
+| `PromotionPolicy.evaluate(candidate)` | Prüft Unabhängigkeit, Peer Review, STS, Gesamtkonfidenz und Konfliktmarge deterministisch; bloße Snippets werden nie promoviert |
+| `GrowthService.run(topics, config)` | Erzwingt Domain-Modus, Anfrage-/Paper-/Promotionsbudgets, `Grounder`-Grounding und `dry_run` |
+| `YamlFactPromoter.promote(candidate, confidence)` | Schreibt freigegebene Fakten samt versionierten Quellen atomar über `stage_build` + `Publisher` |
+| `DecisionBatchService` | Listet `needs_review`-Kandidaten / Batches (`review list`) und validiert/veröffentlicht explizit freigegebene `EntityProposal`- & `OntologyProposal`-Batches (`review approve`) |
 
 `growth.yaml` schaltet zwischen `bounded` (Standard mit Domain-Allowlist) und
-`open`. Der offene Modus erweitert nur den Recherchebereich; Ontologie- und
-Regeländerungen benötigen weiterhin eine explizite Bestätigung.
+`open`. Der offene Modus erweitert nur den Recherchebereich; neue Entitäten sowie
+Ontologie- und Regeländerungen landen im Staging (`needs_review`) und
+benötigen einen expliziten `ReviewDecision(..., approved=True)`-Lauf über
+`orchestrator.knowledge_growth review approve --approve`.
 
 ### 2.5.13 Source Trust Score (`m3/smoketest_milestone1.py`)
 
@@ -701,7 +713,9 @@ Testet:
 | `uv run python -m orchestrator.smoketest_v2` | Testet InvestigativeAgent + Weak Constraints |
 | `uv run python -m orchestrator.smoketest_v3` | Testet ScholarCrawler Bootstrap |
 | `uv run python -m orchestrator.curiosity_loop` | Autonome Exploration starten |
-| `uv run python -m orchestrator.knowledge_growth --topic "..." --domain biology --dry-run` | Scholar-Wachstum mutationsfrei prüfen |
+| `uv run python -m orchestrator.knowledge_growth --topic "..." --domain biology --project-root . --dry-run` | Scholar-Wachstum mutationsfrei prüfen (`--fetch-documents` optional für allow-listed Volltexte) |
+| `uv run python -m orchestrator.knowledge_growth review list --project-root . --status needs_review` | Offene `needs_review`-Kandidaten und Decision-Batches auflisten |
+| `uv run python -m orchestrator.knowledge_growth review approve --project-root . --batch <batch> --decision ontology_change --reviewer <id> --reason "..." --approve` | Geprüften `DecisionBatch` samt `EntityProposal`/`OntologyProposal` atomar veröffentlichen |
 | `uv run python -m orchestrator.context_workspace --help` | Workspace-Snapshot als JSON-Bericht ausgeben |
 | `uv run python -m orchestrator.context_workspace_pilot` | Offline-Snapshot-/Replay-Pilot prüfen |
 | `RUN_LIVE_SCHOLAR=1 uv run pytest -q orchestrator/test_live_scholar.py` | Opt-in Live-Test mit echten Scholar-/OpenAI-Anfragen |
@@ -723,9 +737,9 @@ uv run python -m orchestrator.context_workspace report <context-id> <sha256-fing
 uv run python -m orchestrator.context_workspace_pilot
 ```
 
-Der CLI-/MCP-Bericht enthält Prämissenstatus, Quellen-IDs, Gegenbelege und Lücken, aber keine Dokumentpassagen oder Zugangsdaten. MCP-Tool: `context_workspace_report(context_id, fingerprint)`.
+Der CLI-/MCP-Bericht enthält Prämissenstatus, Quellen-IDs, Gegenbelege und Lücken, aber keine Dokumentpassagen oder Zugangsdaten. MCP-Tools: `ask_with_context(question, known_at=None, valid_at=None, location=None)` (erstellt und speichert einen Snapshot für unterstützte EN/DE-Fragen inklusive mehrwortiger/umlauthaltiger Entitäten wie `"Can white stork fly?"` oder `"Schwimmt Großer Tümmler?"` mit eindeutiger Entity- sowie Property- oder `DefeasibleRule`-Erdung; liefert Antwortstatus, kompakte `workspace_summary`, `context_id` sowie SHA-256-`fingerprint`, wobei Regelableitungen als `derived` getrennt von `accepted_assertion` gespeichert und blockierte Defaults `ab_*` als `unknown` markiert werden) und `context_workspace_report(context_id, fingerprint)` (Berichtswiederabruf). Der zugehörige Pi-Skill liegt unter `.pi/skills/context-workspace/SKILL.md`.
 
-**Grenzen:** Die Nachbarschaftsanalyse ist begrenzt und deterministisch, kein vollständiger Kausalitäts- oder Theorembeweis. Ein vollständiger Workspace-Status beweist weder kausale Vollständigkeit noch, dass das KG alle relevanten Fakten enthält. Fehlende Kanten bleiben unbekannt. Gültigkeitsintervalle mit unsicherer Präzision und Aussagen ohne passende Ortsbedingung werden nicht als passende kontextuelle Bestätigung verwendet. Das `located_in`-Modell verlangt einen expliziten KG-Ortsbezug; es löst keine Geokodierung oder Orts-Hierarchie auf.
+**Grenzen:** Die Nachbarschaftsanalyse ist begrenzt und deterministisch, kein vollständiger Kausalitäts- oder Theorembeweis. `ask_with_context(...)` unterstützt nur Frageformen der erweiterten Grammatik (`orchestrator/question.py`) mit eindeutiger Entity- und Property-/Rule-Erdung; bei Parse-, Grounding- oder Relations-/Scope-Fehlern (einschließlich reiner Konzepte ohne Property/Regel sowie ungültiger/unbekannter `known_at`-, `valid_at`- oder `location`-Werte) wird ein Klärungs-/Fehlerstatus zurückgegeben und kein Snapshot gespeichert. Ein vollständiger Workspace-Status beweist weder kausale Vollständigkeit noch, dass das KG alle relevanten Fakten enthält. Fehlende Kanten und blockierte Defaults (`ab_*`) bleiben unbekannt. Gültigkeitsintervalle mit unsicherer Präzision und Aussagen ohne passende Ortsbedingung werden nicht als passende kontextuelle Bestätigung verwendet. Das `located_in`-Modell verlangt einen expliziten KG-Ortsbezug; es löst keine Geokodierung oder Orts-Hierarchie auf. Für reine Taxonomie-Konzepte ohne KG-Property oder Defeasible Rule dient weiterhin das lesende Tool `query(predicate, entity)`.
 
 ---
 
@@ -910,16 +924,26 @@ uv run python -m m3.publisher --project-root . --recover
 
 Manuelle YAML-Änderungen nach einer Veröffentlichung erzeugen einen Baseline-Konflikt und werden nicht stillschweigend gelesen.
 
-### 4.3 Seed und Migration
+### 4.3 Seed, Migration und Build
+
+Empfohlener Ablauf für domänenübergreifendes Startwissen (`biology`, `materials`, `vehicles`) und kanonische Überführung:
 
 ```bash
-uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed --project-root .
-uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed --project-root . --approve
+# 1. Wikidata-Seeds (Vorschau ist Standard, danach explizite Freigabe mit --approve)
+uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed-world --project-root . --approve
+uv run python -m m3.wikidata --seed-dir datasets/materials/wikidata-seed --project-root . --approve
+uv run python -m m3.wikidata --seed-dir datasets/vehicles/wikidata-seed --project-root . --approve
+
+# 2. Legacy-Properties idempotent in kanonische Assertions überführen
 uv run python -m m3.migration --project-root .
 uv run python -m m3.migration --project-root . --apply --confirm
+
+# 3. Laufzeitindizes (ASP, KuzuDB, LanceDB) neu bauen und verifizieren
+uv run python -m m3.build
+uv run python -m m3.verify
 ```
 
-Der Wikidata-Seed ist begrenzt und eingefroren; die Vorschau ist mutationsfrei. Migrationen verlangen `--confirm`, sichern betroffene Dateien und müssen beim zweiten Lauf ein No-op sein. `Wikidata` wird als Herkunft erfasst, nicht als erfundenes Peer Review.
+Die Wikidata-Seeds sind begrenzt, eingefroren und Prüfsummen-geprüft; die Vorschau bleibt mutationsfrei (`m3.wikidata` ohne `--approve`). Migrationen verlangen `--confirm`, sichern betroffene Dateien unter `migration/backups/` und sind beim zweiten Lauf ein No-op. `Wikidata` wird ausschließlich als `manual`-Provenance (`peer_reviewed: false`) erfasst, niemals als Peer-Review-Evidenz.
 
 ### 4.4 Pilotgrenzen
 

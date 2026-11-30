@@ -22,12 +22,13 @@ from orchestrator.knowledge_growth import (
 from orchestrator.publications import (
     PublicationFetchConfig,
     build_kg_context,
+    extract_pmc_id,
     fetch_pmc_document,
     fetch_publication,
     isolated_support_check,
-    prioritize_open_access_papers,
     load_fixture_documents,
     load_pilot_decisions,
+    prioritize_open_access_papers,
     validate_passage,
 )
 
@@ -358,6 +359,13 @@ def test_pmc_provider_uses_full_text_xml_and_rejects_challenge_pages():
                 )
             ),
         )
+
+
+def test_extract_pmc_id_matches_pmc_and_europe_pmc_urls():
+    assert extract_pmc_id("https://pmc.ncbi.nlm.nih.gov/articles/PMC5666277/") == "PMC5666277"
+    assert extract_pmc_id("https://www.ncbi.nlm.nih.gov/pmc/articles/pmc12345/") == "PMC12345"
+    assert extract_pmc_id("https://europepmc.org/article/PMC/PMC999/") == "PMC999"
+    assert extract_pmc_id("https://www.mdpi.com/1424-2818/14/4/298") is None
 
 
 def test_publication_fetch_normalizes_html_and_rejects_unsupported_encoding(monkeypatch):

@@ -190,7 +190,7 @@ Both benchmarks are offline and compare grounding without context against graph-
 
 ### Evidence-aware growth
 
-Preview and execute bounded research explicitly:
+Preview and execute bounded research explicitly. The CLI (`main()`) and `create_growth_service()` share the same `Grounder`, `build_kg_context` (`--max-context-nodes`, `--max-context-chars`), opt-in `--fetch-documents` (or `LOGOS_ENABLE_DOCUMENT_FETCH=1`), and atomic `stage_build` + `Publisher.publish(...)` promotion path:
 
 ```bash
 uv run python -m orchestrator.knowledge_growth --help
@@ -199,10 +199,39 @@ uv run python -m orchestrator.knowledge_growth --help
 uv run python -m orchestrator.knowledge_growth \
   --topic "honey bee powered flight" \
   --domain biology \
+  --project-root . \
   --dry-run
+
+# Optional allowlisted full-text fetch with bounded extraction budgets
+uv run python -m orchestrator.knowledge_growth \
+  --topic "honey bee powered flight" \
+  --domain biology \
+  --project-root . \
+  --max-queries 2 \
+  --max-papers 5 \
+  --max-promotions 3 \
+  --fetch-documents
 ```
 
-Normal questions do not mutate the graph. Explicit research uses the same candidate, evidence, conflict and publication path as the growth service.
+Normal questions do not mutate the graph, and search snippets alone are never promoted. New entity and ontology proposals (`EntityProposal`, `OntologyProposal`) and conflicted candidates remain staged until reviewed explicitly via `DecisionBatch`:
+
+```bash
+# List staged candidates (e.g. needs_review) and pending decision batches
+uv run python -m orchestrator.knowledge_growth review list \
+  --project-root . \
+  --status needs_review
+
+# Validate cross-references and atomically publish an explicitly approved batch
+uv run python -m orchestrator.knowledge_growth review approve \
+  --project-root . \
+  --batch <batch-id-or-yaml> \
+  --decision ontology_change \
+  --reviewer <reviewer-id> \
+  --reason "<explicit review rationale>" \
+  --approve
+```
+
+`review approve` accepts `--candidate-id`, `--ontology-id`, and `--assertion-id` selectors and refuses to write unless `--approve` is passed and all referenced proposals validate cleanly.
 
 ### Context Workspaces
 
@@ -216,34 +245,42 @@ uv run python -m orchestrator.context_workspace report <context-id> <sha256-fing
 uv run python -m orchestrator.context_workspace_pilot
 ```
 
+Über MCP erstellt und speichert `ask_with_context(question, known_at=None, valid_at=None, location=None)` für unterstützte EN/DE-Ja/Nein-Fragen (inklusive mehrwortiger/umlauthaltiger Entitäten wie `"Can white stork fly?"` oder `"Schwimmt Großer Tümmler?"`, sowohl für direkte KG-Properties als auch für defeasible Regeln) einen Snapshot und gibt `context_id`, `fingerprint`, Antwortstatus und eine kompakte `workspace_summary` zurück; Regelableitungen erscheinen als `derived`-Prämisse bzw. blockierte Defaults (`ab_*`) als `unknown` mit offener Lücke, ohne globale Fakten zu mutieren. Der gespeicherte Bericht lässt sich über `context_workspace_report(context_id, fingerprint)` abrufen. Bei Parse-, Grounding- oder Scope-/Query-Fehlern wird kein Snapshot gespeichert. Der projektspezifische Pi-Skill liegt unter `.pi/skills/context-workspace/SKILL.md`.
+
 Die Analyse ist keine vollständige Kausalitäts- oder Vollständigkeitsgarantie. Sie verwendet begrenzte KG-Nachbarschaften; fehlende Fakten und unklare Gültigkeit bleiben sichtbar unbekannt.
 
-### Wikidata seed
+### Wikidata seed, migration and build
 
-The seed is frozen, bounded and checksum-verified. Preview is the default:
+Recommended sequence for world-knowledge grounding across `biology`, `materials` and `vehicles`:
+
+1. Preview and explicitly approve frozen, checksum-verified Wikidata seeds (recorded as `type: manual`, `peer_reviewed: false`, never as academic peer-review evidence):
 
 ```bash
-uv run python -m m3.wikidata \
-  --seed-dir datasets/biology/wikidata-seed \
-  --project-root .
+# Preview is the default (mutation-free)
+uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed-world --project-root .
+uv run python -m m3.wikidata --seed-dir datasets/materials/wikidata-seed --project-root .
+uv run python -m m3.wikidata --seed-dir datasets/vehicles/wikidata-seed --project-root .
 
 # Explicitly approve publication through the common publisher
-uv run python -m m3.wikidata \
-  --seed-dir datasets/biology/wikidata-seed \
-  --project-root . \
-  --approve
+uv run python -m m3.wikidata --seed-dir datasets/biology/wikidata-seed-world --project-root . --approve
+uv run python -m m3.wikidata --seed-dir datasets/materials/wikidata-seed --project-root . --approve
+uv run python -m m3.wikidata --seed-dir datasets/vehicles/wikidata-seed --project-root . --approve
 ```
 
-### Migration and recovery
+2. Preview and apply the idempotent legacy-to-canonical `Assertion` migration, then rebuild and verify all runtime indexes:
 
 ```bash
-# Read-only preview
+# Read-only migration preview
 uv run python -m m3.migration --project-root .
 
-# Explicitly confirmed migration
+# Explicitly confirmed migration (a second run is a no-op)
 uv run python -m m3.migration --project-root . --apply --confirm
 
-# Recover an interrupted publication journal
+# Materialize ASP, KuzuDB and LanceDB and run round-trip verification
+uv run python -m m3.build
+uv run python -m m3.verify
+
+# Recover an interrupted publication journal if needed
 uv run python -m m3.publisher --project-root . --recover
 ```
 
@@ -298,7 +335,10 @@ A minimal Claude Code configuration is available in [.mcp.json.example](.mcp.jso
 }
 ```
 
-Available tools include `search_kg`, `get_node`, `list_concepts`, `list_rules`, `query`, `query_assertions`, `context_workspace_report` and read-only `query_cypher`. The workspace report requires a context ID and snapshot fingerprint.
+Available tools include `search_kg`, `get_node`, `list_concepts`, `list_rules`, `query`, `query_assertions`, `ask_with_context`, `context_workspace_report` and read-only `query_cypher`.
+
+- `ask_with_context(question, known_at=None, valid_at=None, location=None)` answers a bounded EN/DE yes/no question (including multi-word, hyphenated, and umlauted entities like `"Can white stork fly?"` or `"Schwimmt Großer Tümmler?"`) grounded to a KG entity and either a KG property or a `DefeasibleRule`, saves a local workspace snapshot under `context_workspaces/`, and returns `ok`, `status`, `truth_status`, `holds`, `context_id`, `fingerprint` and `workspace_summary` (with rule derivations recorded as `derived` premises and blocked defaults `ab_*` kept `unknown`). Unsupported grammar forms, ambiguous grounding, pure concepts without a property or rule, or unknown/invalid scope arguments (`known_at`, `valid_at`, `location`) fail closed with `ok: false` and `clarification` / `error` without saving a snapshot.
+- `context_workspace_report(context_id, fingerprint)` retrieves the stored snapshot audit report for the returned `context_id` and SHA-256 `fingerprint`.
 
 ## Configuration and optional services
 

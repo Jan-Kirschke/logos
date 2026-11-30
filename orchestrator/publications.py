@@ -6,9 +6,9 @@ import hashlib
 import ipaddress
 import json
 import re
-from html.parser import HTMLParser
 import socket
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urljoin, urlparse
@@ -485,9 +485,25 @@ def fetch_publication(
     return DocumentFetchResult(reason="redirect limit reached")
 
 
+_PMC_PATH_RE = re.compile(r"/(?:(?:pmc|article)/)?articles?(?:/pmc)?/(PMC[1-9][0-9]*)(?:/|$)", re.IGNORECASE)
+
+
+def extract_pmc_id(url: str) -> str | None:
+    """Extract a canonical PMC identifier from known PMC/Europe PMC article URLs."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").casefold().rstrip(".")
+    if host not in {"pmc.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "europepmc.org"}:
+        return None
+    match = _PMC_PATH_RE.search(parsed.path or "")
+    if not match:
+        return None
+    return match.group(1).upper()
+
+
 def fetch_pmc_document(
     pmc_id: str,
     *,
+    canonical_work_id: str | None = None,
     config: PublicationFetchConfig | None = None,
     session=None,
 ) -> PublicationDocument:
@@ -496,7 +512,7 @@ def fetch_pmc_document(
         raise ValueError(f"invalid PMC identifier: {pmc_id}")
     result = fetch_publication(
         f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmc_id}/fullTextXML",
-        canonical_work_id=f"pmc:{pmc_id}",
+        canonical_work_id=canonical_work_id or f"pmc:{pmc_id}",
         text_type="jats_xml",
         config=config,
         session=session,

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -31,17 +32,23 @@ from m3.reputation import SourceEvaluator
 from m3.schema import (
     Assertion,
     AssertionCondition,
+    AssertionRevision,
     AssertionValue,
     BooleanValue,
+    Concept,
     DateBoundary,
+    DefeasibleRule,
     Entity,
+    EvidenceReference,
     IntervalValidity,
     KnowledgeGraph,
+    Property,
     Source,
     SourceMetrics,
     TimelessValidity,
     UnspecifiedValidity,
     normalize_alias,
+    source_version_id,
 )
 
 from .context_workspace import ContextWorkspace
@@ -410,6 +417,26 @@ class CandidateRepository:
         path = self.root / f"{candidate_id}.yaml"
         return KnowledgeCandidate.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
+    def list_candidates(self, *, status: str | None = None) -> list[KnowledgeCandidate]:
+        if not self.root.exists():
+            return []
+        items = [
+            KnowledgeCandidate.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+            for path in sorted(self.root.glob("*.yaml"))
+        ]
+        if status is not None:
+            items = [item for item in items if item.status == status]
+        return items
+
+    def list_decision_batches(self) -> list[DecisionBatch]:
+        batch_dir = self.root / "decision_batches"
+        if not batch_dir.exists():
+            return []
+        return [
+            DecisionBatch.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+            for path in sorted(batch_dir.glob("*.yaml"))
+        ]
+
     def set_status(
         self,
         candidate_id: str,
@@ -638,17 +665,44 @@ class DecisionBatch(BaseModel):
         if len(by_id) != len(candidates):
             errors.append("candidate references must be unique")
 
+        staged = active_knowledge.model_copy(deep=True)
+        ontology_ids = {proposal.id for proposal in self.ontology_proposals}
+        for proposal in self.ontology_proposals:
+            try:
+                if proposal.kind == "concept":
+                    if proposal.id in active_knowledge.concepts:
+                        errors.append(f"concept {proposal.id!r} already exists in active knowledge")
+                    else:
+                        staged.concepts[proposal.id] = Concept.model_validate(
+                            {"id": proposal.id, **proposal.payload}
+                        )
+                elif proposal.kind == "property":
+                    if proposal.id in active_knowledge.properties:
+                        errors.append(f"property {proposal.id!r} already exists in active knowledge")
+                    else:
+                        staged.properties[proposal.id] = Property.model_validate(
+                            {"id": proposal.id, **proposal.payload}
+                        )
+                elif proposal.kind == "rule":
+                    if proposal.id in active_knowledge.rules:
+                        errors.append(f"rule {proposal.id!r} already exists in active knowledge")
+                    else:
+                        staged.rules[proposal.id] = DefeasibleRule.model_validate(
+                            {"id": proposal.id, **proposal.payload}
+                        )
+            except Exception as exc:
+                errors.append(f"ontology proposal {proposal.id!r} is invalid: {exc}")
+
         proposed_ids = {proposal.id for proposal in self.entity_proposals}
         for proposal in self.entity_proposals:
             if proposal.id in active_knowledge.entities:
                 errors.append(f"entity {proposal.id!r} already exists in active knowledge")
             for concept_id in proposal.concept_ids:
-                if concept_id not in active_knowledge.concepts:
+                if concept_id not in staged.concepts:
                     errors.append(
                         f"entity {proposal.id!r} references unknown concept {concept_id!r}"
                     )
 
-        staged = active_knowledge.model_copy(deep=True)
         for proposal in self.entity_proposals:
             if proposal.id in staged.entities or any(
                 concept_id not in staged.concepts for concept_id in proposal.concept_ids
@@ -663,7 +717,6 @@ class DecisionBatch(BaseModel):
                 description=proposal.description,
             )
 
-        ontology_ids = {proposal.id for proposal in self.ontology_proposals}
         batch_ids = set(self.candidate_ids) | proposed_ids | ontology_ids
         for candidate_id in self.candidate_ids:
             candidate = by_id.get(candidate_id)
@@ -682,6 +735,8 @@ class DecisionBatch(BaseModel):
                 continue
             assertion = candidate.claim.assertion
             errors.extend(staged.validate_assertions([assertion]))
+        if self.ontology_proposals or self.entity_proposals:
+            errors.extend(staged.validate_references())
         return list(dict.fromkeys(errors))
 
 
@@ -1226,10 +1281,24 @@ class DecisionBatchService:
         repository: CandidateRepository,
         active_knowledge: Callable[[], KnowledgeGraph],
         policy: PromotionPolicy | None = None,
+        project_root: Path | None = None,
+        stage_builder: Callable[..., object] | None = None,
+        publisher_factory: Callable[..., object] | None = None,
     ) -> None:
         self.repository = repository
         self.active_knowledge = active_knowledge
         self.policy = policy or PromotionPolicy()
+        self.project_root = project_root.resolve() if project_root is not None else None
+        self._stage_builder = stage_builder
+        self._publisher_factory = publisher_factory
+
+    def list_pending_candidates(
+        self, *, status: str | None = "needs_review"
+    ) -> list[KnowledgeCandidate]:
+        return self.repository.list_candidates(status=status)
+
+    def list_batches(self) -> list[DecisionBatch]:
+        return self.repository.list_decision_batches()
 
     def validate(self, batch: DecisionBatch) -> list[KnowledgeCandidate]:
         try:
@@ -1259,6 +1328,103 @@ class DecisionBatchService:
                 if candidate.id in review.candidate_ids:
                     self.repository.save(candidate.model_copy(update={"status": "conflict"}))
         return saved
+
+    def approve_and_publish(
+        self,
+        batch: DecisionBatch,
+        review: ReviewDecision,
+        *,
+        project_root: Path | None = None,
+        evaluated_at: datetime | None = None,
+    ) -> dict[str, object]:
+        """Validate, explicitly approve, and atomically publish a staged batch."""
+        if not review.approved:
+            raise ValueError("ReviewDecision must be explicitly approved (approved=True) before publication")
+        candidates = self.validate(batch)
+        errors = review.validate_for(batch)
+        if errors:
+            raise ValueError("Invalid review decision:\n" + "\n".join(f"  - {error}" for error in errors))
+        if batch.ontology_proposals and not (
+            {proposal.id for proposal in batch.ontology_proposals} <= set(review.ontology_ids)
+        ):
+            raise ValueError(
+                "ReviewDecision must explicitly cover all ontology proposals in the batch"
+            )
+        if review.decision == "conflict":
+            saved = self.record_review(batch, review)
+            return {
+                "applied": False,
+                "batch_id": batch.id,
+                "review_id": saved.id,
+                "status": "conflict",
+                "published_version": None,
+                "promoted_candidate_ids": [],
+            }
+        if review.decision == "retraction":
+            raise ValueError("Retraction execution is not supported through approve_and_publish")
+        if batch.candidate_ids and not (set(batch.candidate_ids) <= set(review.candidate_ids)):
+            raise ValueError(
+                "ReviewDecision must explicitly include all candidates in the batch"
+            )
+
+        target_root = (
+            project_root
+            or self.project_root
+            or self.repository.root.resolve().parent
+        ).resolve()
+        evaluated_at = evaluated_at or datetime.now(UTC)
+
+        use_staged = (
+            self._stage_builder is not None
+            or self._publisher_factory is not None
+            or (target_root / "ontology").exists()
+        )
+        candidate_statuses = {candidate.id: "promoted" for candidate in candidates}
+        published_fingerprint: str | None = None
+
+        if use_staged:
+            from m3.build import _SOURCE_DIRS, stage_build
+            from m3.publisher import Publisher
+
+            stage_builder = self._stage_builder or stage_build
+            publisher_factory = self._publisher_factory or Publisher
+            with tempfile.TemporaryDirectory(prefix="logos-review-") as directory:
+                source_root = Path(directory)
+                for source_dir in _SOURCE_DIRS:
+                    source = target_root / source_dir
+                    if source.exists():
+                        shutil.copytree(source, source_root / source_dir)
+                _apply_batch_files(source_root, batch, candidates, review, evaluated_at)
+                load_kg(source_root)
+                artifacts = stage_builder(target_root, source_root=source_root)
+                self.repository.save_decision_batch(batch)
+                self.repository.save_review_decision(review)
+                publication = publisher_factory(target_root).publish(
+                    artifacts,
+                    candidate_statuses=candidate_statuses,
+                    status_updater=self.repository.set_status,
+                )
+                published_fingerprint = getattr(publication, "fingerprint", None) or getattr(
+                    artifacts, "fingerprint", None
+                )
+        else:
+            _apply_batch_files(target_root, batch, candidates, review, evaluated_at)
+            load_kg(target_root)
+            self.repository.save_decision_batch(batch)
+            self.repository.save_review_decision(review)
+            for candidate_id in candidate_statuses:
+                self.repository.set_status(candidate_id, "promoted")
+
+        return {
+            "applied": True,
+            "batch_id": batch.id,
+            "review_id": review.id,
+            "status": "published",
+            "published_version": published_fingerprint,
+            "promoted_candidate_ids": [candidate.id for candidate in candidates],
+            "entity_ids": [proposal.id for proposal in batch.entity_proposals],
+            "ontology_ids": [proposal.id for proposal in batch.ontology_proposals],
+        }
 
     def recheck_after_source_withdrawal(
         self,
@@ -1637,11 +1803,239 @@ class OpenAIClaimExtractor:
         return candidates
 
 
+def _canonical_bundle_paths(root: Path, entity_path: Path) -> tuple[Path, Path, Path]:
+    datasets = root / "datasets"
+    if datasets in entity_path.parents:
+        bundle = entity_path.parent
+        return bundle / "assertions.yaml", bundle / "evidence.yaml", bundle / "revisions.yaml"
+    return (
+        root / "assertions" / "promoted.yaml",
+        root / "evidence" / "promoted.yaml",
+        root / "revisions" / "promoted.yaml",
+    )
+
+
+def _find_assertion_record(root: Path, assertion_id: str) -> tuple[Path, list[dict], int] | None:
+    candidates: list[Path] = []
+    if (root / "assertions").exists():
+        candidates.extend(sorted((root / "assertions").glob("*.yaml")))
+    if (root / "datasets").exists():
+        candidates.extend(sorted((root / "datasets").glob("*/assertions.yaml")))
+    for path in candidates:
+        records = _read_yaml_list(path)
+        for index, record in enumerate(records):
+            if record.get("id") == assertion_id:
+                return path, records, index
+    return None
+
+
+def _upsert_canonical_records(
+    root: Path,
+    *,
+    entity_path: Path,
+    assertion: Assertion,
+    evidence_refs: list[EvidenceReference],
+    revision: AssertionRevision,
+) -> None:
+    assertions_path, evidence_path, revisions_path = _canonical_bundle_paths(root, entity_path)
+
+    if evidence_refs:
+        existing_evidence = _read_yaml_list(evidence_path)
+        evidence_ids = {str(item.get("id")) for item in existing_evidence}
+        for ref in evidence_refs:
+            if ref.id not in evidence_ids:
+                existing_evidence.append(ref.model_dump(mode="json"))
+                evidence_ids.add(ref.id)
+        _write_yaml_list(evidence_path, existing_evidence)
+
+    found = _find_assertion_record(root, assertion.id)
+    if found is not None:
+        existing_path, existing_assertions, idx = found
+        merged_ids = list(
+            dict.fromkeys(
+                [*existing_assertions[idx].get("evidence_ids", []), *assertion.evidence_ids]
+            )
+        )
+        if merged_ids != existing_assertions[idx].get("evidence_ids", []):
+            existing_assertions[idx]["evidence_ids"] = merged_ids
+            _write_yaml_list(existing_path, existing_assertions)
+    else:
+        existing_assertions = _read_yaml_list(assertions_path)
+        existing_assertions.append(assertion.model_dump(mode="json"))
+        _write_yaml_list(assertions_path, existing_assertions)
+
+    existing_revisions = _read_yaml_list(revisions_path)
+    revision_ids = {str(item.get("id")) for item in existing_revisions}
+    if revision.id not in revision_ids:
+        existing_revisions.append(revision.model_dump(mode="json"))
+        _write_yaml_list(revisions_path, existing_revisions)
+
+
+def _upsert_yaml_by_id(path: Path, record: dict[str, object]) -> None:
+    items = _read_yaml_list(path)
+    record_id = record.get("id")
+    for idx, existing in enumerate(items):
+        if existing.get("id") == record_id:
+            items[idx] = record
+            _write_yaml_list(path, items)
+            return
+    items.append(record)
+    _write_yaml_list(path, items)
+
+
+def _infer_entity_domain(
+    source_root: Path,
+    proposal: EntityProposal,
+    batch: DecisionBatch,
+    candidates: list[KnowledgeCandidate],
+) -> str:
+    for candidate in candidates:
+        if candidate.claim.subject == proposal.id and candidate.claim.domain.strip():
+            return candidate.claim.domain.strip()
+    if batch.ontology_proposals:
+        return batch.ontology_proposals[0].domain
+    if candidates and candidates[0].claim.domain.strip():
+        return candidates[0].claim.domain.strip()
+    if (source_root / "datasets").exists():
+        for domain_dir in sorted(p for p in (source_root / "datasets").iterdir() if p.is_dir()):
+            concepts_path = domain_dir / "concepts.yaml"
+            if concepts_path.exists():
+                ids = {str(item.get("id")) for item in _read_yaml_list(concepts_path)}
+                if any(cid in ids for cid in proposal.concept_ids):
+                    return domain_dir.name
+        if (source_root / "datasets" / "biology").exists():
+            return "biology"
+    return "core"
+
+
+def _apply_batch_files(
+    source_root: Path,
+    batch: DecisionBatch,
+    candidates: list[KnowledgeCandidate],
+    review: ReviewDecision,
+    evaluated_at: datetime,
+) -> None:
+    for proposal in batch.ontology_proposals:
+        if proposal.kind == "concept":
+            model = Concept.model_validate({"id": proposal.id, **proposal.payload})
+            path = (
+                source_root / "ontology" / "concepts.yaml"
+                if proposal.domain == "core"
+                else source_root / "datasets" / proposal.domain / "concepts.yaml"
+            )
+            _upsert_yaml_by_id(path, model.model_dump(mode="json", exclude_defaults=True))
+        elif proposal.kind == "property":
+            model = Property.model_validate({"id": proposal.id, **proposal.payload})
+            path = (
+                source_root / "ontology" / "properties.yaml"
+                if proposal.domain == "core"
+                else source_root / "datasets" / proposal.domain / "properties.yaml"
+            )
+            _upsert_yaml_by_id(path, model.model_dump(mode="json", exclude_defaults=True))
+        elif proposal.kind == "rule":
+            model = DefeasibleRule.model_validate({"id": proposal.id, **proposal.payload})
+            path = (
+                source_root / "rules" / "defeasible.yaml"
+                if proposal.domain == "core"
+                else source_root / "datasets" / proposal.domain / "rules.yaml"
+            )
+            _upsert_yaml_by_id(path, model.model_dump(mode="json", exclude_defaults=True))
+
+    for proposal in batch.entity_proposals:
+        domain = _infer_entity_domain(source_root, proposal, batch, candidates)
+        path = (
+            source_root / "facts" / "entities.yaml"
+            if domain == "core"
+            else source_root / "datasets" / domain / "entities.yaml"
+        )
+        labels = list(dict.fromkeys([proposal.label, *proposal.aliases]))
+        entity = Entity(
+            id=proposal.id,
+            labels=labels,
+            instanceOf=proposal.concept_ids[0],
+            types=proposal.concept_ids[1:],
+            external_ids=proposal.external_ids,
+            description=proposal.description,
+        )
+        _upsert_yaml_by_id(path, entity.model_dump(mode="json", exclude_defaults=True))
+
+    promoter = YamlFactPromoter(source_root)
+    for candidate in candidates:
+        if candidate.claim.kind != "fact":
+            continue
+        has_verified = any(
+            evidence.stance == "support"
+            and evidence.verified_metadata is not None
+            and evidence.score_at(evaluated_at) is not None
+            for evidence in candidate.evidence
+        )
+        if has_verified and isinstance(candidate.claim.assertion.object, BooleanValue):
+            promoter._promote_files(candidate, evaluated_at)
+            continue
+
+        entity_path, _entities, _entity = promoter._find_entity(candidate)
+        source_path = promoter._source_path(entity_path)
+        source_id = f"source_{review.id}"
+        review_source = Source(
+            id=source_id,
+            type="manual",
+            title=f"Manual review ({review.decision}) by {review.reviewer}",
+            authors=[review.reviewer],
+            publish_date=evaluated_at.date().isoformat(),
+            retrieved_date=evaluated_at.date().isoformat(),
+            version="1.0.0",
+        )
+        _upsert_yaml_by_id(source_path, review_source.model_dump(mode="json", exclude_defaults=True))
+        passage = next(
+            (ev.excerpt for ev in candidate.evidence if ev.excerpt.strip()),
+            review.reason,
+        )
+        ev_ref = EvidenceReference(
+            origin="manual",
+            source_version_id=source_version_id(source_id, review_source.version),
+            work_id=review.id,
+            passage=passage,
+        )
+        assertion = Assertion(
+            subject=candidate.claim.assertion.subject,
+            predicate=candidate.claim.assertion.predicate,
+            object=candidate.claim.assertion.object,
+            polarity=candidate.claim.assertion.polarity,
+            conditions=candidate.claim.assertion.conditions,
+            validity=candidate.claim.assertion.validity,
+            evidence_ids=[ev_ref.id],
+            premise_ids=candidate.claim.assertion.premise_ids,
+            rule_ids=candidate.claim.assertion.rule_ids,
+        )
+        revision = AssertionRevision(
+            assertion_id=assertion.id,
+            recorded_at=evaluated_at,
+            decision="accepted",
+            reason=review.reason,
+            evidence_ids=[ev_ref.id],
+        )
+        _upsert_canonical_records(
+            source_root,
+            entity_path=entity_path,
+            assertion=assertion,
+            evidence_refs=[ev_ref],
+            revision=revision,
+        )
+
+
 class YamlFactPromoter:
     """Promote approved facts into the common staged publication path."""
 
-    def __init__(self, project_root: Path) -> None:
+    def __init__(
+        self,
+        project_root: Path,
+        *,
+        stage_builder: Callable[..., object] | None = None,
+        publisher_factory: Callable[..., object] | None = None,
+    ) -> None:
         self.project_root = project_root.resolve()
+        self._stage_builder = stage_builder
+        self._publisher_factory = publisher_factory
 
     def promote(
         self,
@@ -1655,7 +2049,11 @@ class YamlFactPromoter:
         ):
             raise ValueError("Only boolean facts can be promoted automatically")
         evaluated_at = evaluated_at or datetime.now(UTC)
-        if (self.project_root / "ontology").exists():
+        if (
+            self._stage_builder is not None
+            or self._publisher_factory is not None
+            or (self.project_root / "ontology").exists()
+        ):
             self._publish_staged(candidate, evaluated_at)
         else:
             # Minimal isolated fixtures intentionally lack the full runtime tree.
@@ -1667,6 +2065,8 @@ class YamlFactPromoter:
         from m3.build import _SOURCE_DIRS, stage_build
         from m3.publisher import Publisher
 
+        stage_builder = self._stage_builder or stage_build
+        publisher_factory = self._publisher_factory or Publisher
         with tempfile.TemporaryDirectory(prefix="logos-promotion-") as directory:
             source_root = Path(directory)
             for source_dir in _SOURCE_DIRS:
@@ -1675,8 +2075,8 @@ class YamlFactPromoter:
                     shutil.copytree(source, source_root / source_dir)
             worker = YamlFactPromoter(source_root)
             worker._promote_files(candidate, evaluated_at)
-            artifacts = stage_build(self.project_root, source_root=source_root)
-            Publisher(self.project_root).publish(
+            artifacts = stage_builder(self.project_root, source_root=source_root)
+            publisher_factory(self.project_root).publish(
                 artifacts,
                 candidate_statuses={candidate.id: "promoted"},
                 status_updater=lambda _candidate_id, _status: None,
@@ -1701,10 +2101,12 @@ class YamlFactPromoter:
 
         list_name = "hasProperty" if candidate.claim.value else "lacksProperty"
         assertions = entity.setdefault(list_name, [])
-        for _evidence, metadata, score in supported:
+        evidence_refs: list[EvidenceReference] = []
+        for evidence_item, metadata, score in supported:
             assert metadata is not None and score is not None
             source_identity = f"{metadata.canonical_work_id}\x1f{metadata.version_id}"
             source_id = f"source_{hashlib.sha256(source_identity.encode()).hexdigest()[:16]}"
+            source_version = metadata.version_id
             if source_id not in source_ids:
                 source = Source(
                     id=source_id,
@@ -1715,7 +2117,7 @@ class YamlFactPromoter:
                     venue=metadata.venue,
                     publish_date=metadata.published_date or "",
                     retrieved_date=metadata.verified_at.date().isoformat(),
-                    version=metadata.version_id,
+                    version=source_version,
                     metrics=SourceMetrics(
                         citations=metadata.citations or 0,
                         impact_factor=metadata.impact_factor or 0.0,
@@ -1727,20 +2129,67 @@ class YamlFactPromoter:
             if not any(
                 assertion.get("property") == candidate.claim.predicate
                 and assertion.get("source_ref") == source_id
-                and assertion.get("source_version") == metadata.version_id
+                and assertion.get("source_version") == source_version
                 for assertion in assertions
             ):
                 assertions.append(
                     {
                         "property": candidate.claim.predicate,
                         "source_ref": source_id,
-                        "source_version": metadata.version_id,
+                        "source_version": source_version,
                         "sts_cache": score,
                     }
                 )
+            passage = evidence_item.excerpt if evidence_item.excerpt.strip() else metadata.title
+            start_offset = evidence_item.passage_start
+            end_offset = evidence_item.passage_end
+            if (
+                start_offset is None
+                or end_offset is None
+                or len(passage) != end_offset - start_offset
+            ):
+                start_offset = None
+                end_offset = None
+            evidence_refs.append(
+                EvidenceReference(
+                    origin="publication",
+                    source_version_id=source_version_id(source_id, source_version),
+                    work_id=metadata.canonical_work_id,
+                    passage=passage,
+                    start_offset=start_offset,
+                    end_offset=end_offset,
+                )
+            )
 
         _write_yaml_list(source_path, sources)
         _write_yaml_list(entity_path, entities)
+
+        unique_evidence_ids = list(dict.fromkeys(ref.id for ref in evidence_refs))
+        canonical = Assertion(
+            subject=candidate.claim.assertion.subject,
+            predicate=candidate.claim.assertion.predicate,
+            object=candidate.claim.assertion.object,
+            polarity=candidate.claim.assertion.polarity,
+            conditions=candidate.claim.assertion.conditions,
+            validity=candidate.claim.assertion.validity,
+            evidence_ids=unique_evidence_ids,
+            premise_ids=candidate.claim.assertion.premise_ids,
+            rule_ids=candidate.claim.assertion.rule_ids,
+        )
+        revision = AssertionRevision(
+            assertion_id=canonical.id,
+            recorded_at=evaluated_at,
+            decision="accepted",
+            reason="Promoted verified claim with independent publication evidence.",
+            evidence_ids=unique_evidence_ids,
+        )
+        _upsert_canonical_records(
+            self.project_root,
+            entity_path=entity_path,
+            assertion=canonical,
+            evidence_refs=evidence_refs,
+            revision=revision,
+        )
 
     def _find_entity(
         self, candidate: KnowledgeCandidate
@@ -2151,53 +2600,90 @@ class GrowthService:
             report.published_version = self.version_provider()
         return report
 
-def create_growth_service(project_root: Path) -> GrowthService:
-    """Create the one controlled growth path used by explicit legacy entrypoints."""
+def _build_document_loader(
+    *, enable_fetch: bool
+) -> Callable[[ScholarPaper], PublicationDocument | None] | None:
+    if not enable_fetch and os.getenv("LOGOS_ENABLE_DOCUMENT_FETCH") != "1":
+        return None
+    from .publications import PublicationFetchConfig, extract_pmc_id, fetch_publication
+
+    publication_config = PublicationFetchConfig()
+    extra_hosts = {
+        host.strip().casefold()
+        for host in os.getenv("LOGOS_PUBLICATION_HOSTS", "").split(",")
+        if host.strip()
+    }
+    if extra_hosts:
+        publication_config = publication_config.model_copy(
+            update={"allowed_hosts": publication_config.allowed_hosts | extra_hosts}
+        )
+
+    def load_document(paper: ScholarPaper) -> PublicationDocument | None:
+        result = fetch_publication(
+            paper.url,
+            canonical_work_id=paper.work_id,
+            config=publication_config,
+        )
+        if result.document is not None:
+            return result.document
+        pmc_id = extract_pmc_id(paper.url)
+        if pmc_id is not None:
+            pmc_result = fetch_publication(
+                f"https://www.ebi.ac.uk/europepmc/webservices/rest/{pmc_id}/fullTextXML",
+                canonical_work_id=paper.work_id,
+                text_type="jats_xml",
+                config=publication_config,
+            )
+            if pmc_result.document is not None:
+                return pmc_result.document
+            raise ValueError(pmc_result.reason or result.reason or "publication document unavailable")
+        raise ValueError(result.reason or "publication document unavailable")
+
+    return load_document
+
+
+def _build_growth_service(
+    project_root: Path,
+    *,
+    serper_api_key: str,
+    openai_api_key: str,
+    model: str | None = None,
+    policy: PromotionPolicy | None = None,
+    fetch_documents: bool = False,
+    reward_ledger: RewardLedger | None = None,
+) -> GrowthService:
     from m1.grounder import Grounder
     from m3.runtime import published_version
 
-    from .publications import PublicationFetchConfig, build_kg_context, fetch_publication
+    from .publications import build_kg_context
 
     root = project_root.resolve()
-    document_loader = None
-    if os.getenv("LOGOS_ENABLE_DOCUMENT_FETCH") == "1":
-        publication_config = PublicationFetchConfig()
-        extra_hosts = {
-            host.strip().casefold()
-            for host in os.getenv("LOGOS_PUBLICATION_HOSTS", "").split(",")
-            if host.strip()
-        }
-        if extra_hosts:
-            publication_config = publication_config.model_copy(
-                update={"allowed_hosts": publication_config.allowed_hosts | extra_hosts}
-            )
-
-        def load_document(paper: ScholarPaper) -> PublicationDocument | None:
-            result = fetch_publication(
-                paper.url,
-                canonical_work_id=paper.work_id,
-                config=publication_config,
-            )
-            if result.document is None:
-                raise ValueError(result.reason or "publication document unavailable")
-            return result.document
-
-        document_loader = load_document
+    grounder = Grounder(root)
 
     return GrowthService(
-        search=SerperScholarSearch(api_key=os.environ["SERPER_API_KEY"]),
+        search=SerperScholarSearch(api_key=serper_api_key),
         extractor=OpenAIClaimExtractor(
-            api_key=os.environ["OPENAI_API_KEY"],
-            model=os.getenv("LOGOS_OPENAI_MODEL", "gpt-4o-mini"),
-            grounder=Grounder(root),
+            api_key=openai_api_key,
+            model=model or os.getenv("LOGOS_OPENAI_MODEL", "gpt-4o-mini"),
+            grounder=grounder,
         ),
         repository=CandidateRepository(root / "candidates"),
         promoter=YamlFactPromoter(root),
-        policy=PromotionPolicy(),
+        policy=policy or PromotionPolicy(),
         active_knowledge=lambda: load_kg(root),
-        document_loader=document_loader,
+        document_loader=_build_document_loader(enable_fetch=fetch_documents),
         context_provider=lambda topic: build_kg_context(root, topic.query.split()).nodes,
         version_provider=lambda: published_version(root),
+        reward_ledger=reward_ledger,
+    )
+
+
+def create_growth_service(project_root: Path) -> GrowthService:
+    """Create the one controlled growth path used by explicit legacy entrypoints."""
+    return _build_growth_service(
+        project_root,
+        serper_api_key=os.environ["SERPER_API_KEY"],
+        openai_api_key=os.environ["OPENAI_API_KEY"],
     )
 
 
@@ -2215,6 +2701,7 @@ def _argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--topic", action="append", required=True, help="Scholar query; repeatable")
     parser.add_argument("--domain", required=True, help="Domain assigned to all supplied topics")
+    parser.add_argument("--project-root", type=Path, default=None, help="Logos repository root")
     parser.add_argument("--config", type=Path, default=None, help="Growth YAML configuration")
     parser.add_argument("--mode", choices=("bounded", "open"), default=None)
     parser.add_argument("--allowed-domain", action="append", default=None)
@@ -2228,6 +2715,12 @@ def _argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-context-chars", type=int, default=None)
     parser.add_argument("--dry-run", action="store_true", default=None)
     parser.add_argument(
+        "--fetch-documents",
+        action="store_true",
+        default=False,
+        help="Allow-listed Open-Access-Volltexte statt bloßer Snippets laden",
+    )
+    parser.add_argument(
         "--reward-preview",
         action="store_true",
         help="Reward-Faktoren mutationsfrei berechnen",
@@ -2235,10 +2728,94 @@ def _argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = _argument_parser()
+def _review_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="orchestrator.knowledge_growth review",
+        description="Inspect and explicitly approve staged entity, ontology, and candidate batches.",
+    )
+    subparsers = parser.add_subparsers(dest="review_command", required=True)
+
+    list_parser = subparsers.add_parser("list", help="List staged candidates and decision batches")
+    list_parser.add_argument("--project-root", type=Path, default=None)
+    list_parser.add_argument("--status", default="needs_review")
+
+    approve_parser = subparsers.add_parser(
+        "approve", help="Validate and atomically publish an explicitly approved DecisionBatch"
+    )
+    approve_parser.add_argument("--project-root", type=Path, default=None)
+    approve_parser.add_argument("--batch", required=True, help="Batch ID or path to batch YAML")
+    approve_parser.add_argument(
+        "--decision",
+        required=True,
+        choices=("conflict", "replacement", "retraction", "ontology_change"),
+    )
+    approve_parser.add_argument("--reviewer", required=True)
+    approve_parser.add_argument("--reason", required=True)
+    approve_parser.add_argument("--approve", action="store_true", default=False)
+    approve_parser.add_argument("--candidate-id", action="append", default=[])
+    approve_parser.add_argument("--ontology-id", action="append", default=[])
+    approve_parser.add_argument("--assertion-id", action="append", default=[])
+    return parser
+
+
+def _review_main(argv: list[str]) -> int:
+    parser = _review_parser()
     args = parser.parse_args(argv)
-    project_root = Path(__file__).resolve().parent.parent
+    default_root = Path(__file__).resolve().parent.parent
+    project_root = (args.project_root or default_root).resolve()
+    repository = CandidateRepository(project_root / "candidates")
+    service = DecisionBatchService(
+        repository=repository,
+        active_knowledge=lambda: load_kg(project_root),
+        project_root=project_root,
+    )
+
+    if args.review_command == "list":
+        status = None if args.status == "all" else args.status
+        candidates = service.list_pending_candidates(status=status)
+        batches = service.list_batches()
+        payload = {
+            "candidates": [item.model_dump(mode="json") for item in candidates],
+            "decision_batches": [item.model_dump(mode="json") for item in batches],
+        }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0
+
+    batch_arg = Path(args.batch)
+    try:
+        if batch_arg.is_file():
+            batch = DecisionBatch.model_validate(
+                yaml.safe_load(batch_arg.read_text(encoding="utf-8"))
+            )
+        else:
+            batch = repository.get_decision_batch(args.batch)
+        review = ReviewDecision(
+            batch_id=batch.id,
+            decision=args.decision,
+            approved=args.approve,
+            reviewer=args.reviewer,
+            reason=args.reason,
+            candidate_ids=list(args.candidate_id),
+            ontology_ids=list(args.ontology_id),
+            assertion_ids=list(args.assertion_id),
+        )
+        result = service.approve_and_publish(batch, review, project_root=project_root)
+    except Exception as exc:
+        print(f"Review aborted: {exc}", file=sys.stderr)
+        return 2
+
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    effective_argv = sys.argv[1:] if argv is None else list(argv)
+    if effective_argv and effective_argv[0] == "review":
+        return _review_main(effective_argv[1:])
+
+    parser = _argument_parser()
+    args = parser.parse_args(effective_argv)
+    project_root = (args.project_root or Path(__file__).resolve().parent.parent).resolve()
     config_path = args.config or project_root / "growth.yaml"
     base = load_growth_config(config_path).model_dump(mode="python")
     overrides = {
@@ -2264,24 +2841,17 @@ def main(argv: list[str] | None = None) -> int:
     if not openai_key:
         parser.error("OPENAI_API_KEY is required")
 
-    from m3.runtime import published_version
-
-    service = GrowthService(
-        search=SerperScholarSearch(api_key=serper_key),
-        extractor=OpenAIClaimExtractor(
-            api_key=openai_key,
-            model=os.getenv("LOGOS_OPENAI_MODEL", "gpt-4o-mini"),
-        ),
-        repository=CandidateRepository(project_root / "candidates"),
-        promoter=YamlFactPromoter(project_root),
+    service = _build_growth_service(
+        project_root,
+        serper_api_key=serper_key,
+        openai_api_key=openai_key,
         policy=PromotionPolicy(
             minimum_sources=config.minimum_sources,
             source_sts_threshold=config.source_sts_threshold,
             confidence_threshold=config.confidence_threshold,
             conflict_margin=config.conflict_margin,
         ),
-        active_knowledge=lambda: load_kg(project_root),
-        version_provider=lambda: published_version(project_root),
+        fetch_documents=args.fetch_documents,
         reward_ledger=(
             RewardLedger(project_root / "incentives") if args.reward_preview else None
         ),

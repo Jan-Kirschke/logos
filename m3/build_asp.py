@@ -154,12 +154,21 @@ def materialize_asp(kg: KnowledgeGraph) -> str:
         ):
             if latest_decisions.get(assertion.id) == "conflicted":
                 write(f"conflicted_predicate({assertion.predicate}, {assertion.subject}).\n")
+                if assertion.predicate in kg.properties:
+                    write(f"conflicted_predicate(has_{assertion.predicate}, {assertion.subject}).\n")
                 continue
             positive = assertion.object.value == (assertion.polarity == "positive")
             support_predicate = "positive_support" if positive else "negative_support"
             write(f"{support_predicate}({assertion.predicate}, {assertion.subject}, {assertion.id}).\n")
             if positive:
                 write(f"{assertion.predicate}({assertion.subject}).\n")
+            if assertion.predicate in kg.properties:
+                atom = f"has_{assertion.predicate}"
+                write(f"{support_predicate}({atom}, {assertion.subject}, {assertion.id}).\n")
+                if positive:
+                    write(f"{atom}({assertion.subject}).\n")
+                else:
+                    write(f"lacks_{assertion.predicate}({assertion.subject}).\n")
 
     header("Show directives (what to surface in the stable model)")
     write("#show assertion_record/8.\n")

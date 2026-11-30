@@ -1701,3 +1701,536 @@ def test_growth_report_tracks_model_version_and_claim_budget():
     assert report.published_version == "kg-test-v1"
     assert report.candidates == 1
     assert "claim budget exhausted" in report.errors
+
+
+def _staged_fixture(root) -> None:
+    ontology = root / "ontology"
+    ontology.mkdir(parents=True)
+    (ontology / "concepts.yaml").write_text(
+        yaml.safe_dump([{"id": "animal", "label": "Animal"}]),
+        encoding="utf-8",
+    )
+    (ontology / "properties.yaml").write_text(
+        yaml.safe_dump([{"id": "flight_ability", "label": "Flight ability"}]),
+        encoding="utf-8",
+    )
+    (ontology / "sources.yaml").write_text("[]\n", encoding="utf-8")
+    domain = root / "datasets" / "biology"
+    domain.mkdir(parents=True)
+    (domain / "entities.yaml").write_text(
+        yaml.safe_dump(
+            [{"id": "honeybee", "labels": ["Honeybee"], "instanceOf": "animal"}]
+        ),
+        encoding="utf-8",
+    )
+    (domain / "sources.yaml").write_text("[]\n", encoding="utf-8")
+
+
+def test_growth_cli_uses_grounder_kg_context_and_gates_snippets(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+
+    from m1.ir import GroundedTerm
+
+    _staged_fixture(tmp_path)
+    monkeypatch.setenv("SERPER_API_KEY", "test-serper")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai")
+    monkeypatch.delenv("LOGOS_ENABLE_DOCUMENT_FETCH", raising=False)
+
+    captured: dict[str, object] = {}
+
+    class FakeGrounder:
+        def __init__(self, root):
+            captured["grounder_root"] = root
+
+        def ground(self, surface, config=None, context=None, context_workspace=None):
+            node_type = getattr(config, "node_type_filter", None)
+            if node_type == "entity" and "bee" in surface.lower():
+                return GroundedTerm(
+                    surface=surface, symbol_id="honeybee", node_type="entity", confidence=1.0
+                )
+            if node_type == "property" and "flight" in surface.lower():
+                return GroundedTerm(
+                    surface=surface,
+                    symbol_id="flight_ability",
+                    node_type="property",
+                    confidence=1.0,
+                )
+            return GroundedTerm(surface=surface, symbol_id=None, node_type=None, confidence=0.0)
+
+    class FakeSearch:
+        def __init__(self, *, api_key):
+            captured["serper_key"] = api_key
+
+        def search(self, query, limit):
+            return [
+                ScholarPaper(
+                    work_id="doi:10.1000/snippet-only",
+                    title="Honeybee flight snippet",
+                    url="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC1/",
+                    snippet="Honeybees fly cleanly.",
+                )
+            ]
+
+    class FakeExtractor:
+        model = "gpt-test-cli"
+
+        def __init__(self, *, api_key, model="gpt-4o-mini", grounder=None):
+            captured["extractor_grounder"] = grounder
+
+        def extract(self, topic, papers, *, kg_context=None, context_workspace=None):
+            captured["kg_context"] = kg_context
+            captured["papers"] = papers
+            return [
+                KnowledgeCandidate(
+                    claim=KnowledgeClaim(
+                        subject="honeybee",
+                        predicate="flight_ability",
+                        value=True,
+                        domain="biology",
+                    ),
+                    evidence=[
+                        Evidence(
+                            work_id=papers[0].work_id,
+                            title=papers[0].title,
+                            url=papers[0].url,
+                            excerpt=papers[0].snippet,
+                        )
+                    ],
+                )
+            ]
+
+    monkeypatch.setattr("m1.grounder.Grounder", FakeGrounder)
+    monkeypatch.setattr("orchestrator.knowledge_growth.SerperScholarSearch", FakeSearch)
+    monkeypatch.setattr("orchestrator.knowledge_growth.OpenAIClaimExtractor", FakeExtractor)
+
+    exit_code = main(
+        [
+            "--project-root",
+            str(tmp_path),
+            "--topic",
+            "honeybee flight",
+            "--domain",
+            "biology",
+            "--mode",
+            "bounded",
+            "--allowed-domain",
+            "biology",
+            "--dry-run",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert isinstance(captured["extractor_grounder"], FakeGrounder)
+    assert captured["grounder_root"] == tmp_path.resolve()
+    assert any(node["id"] == "honeybee" for node in captured["kg_context"])
+    assert captured["papers"][0].document is None
+    assert report["context_nodes"] >= 1
+    assert report["documents"] == 0
+    assert report["promotions"] == 0
+    assert report["planned_promotions"] == 0
+
+
+def test_growth_cli_fetch_documents_loads_allowlisted_document_without_promoting_unverified(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+
+    from orchestrator.publications import DocumentFetchResult, PublicationDocument
+
+    _staged_fixture(tmp_path)
+    monkeypatch.setenv("SERPER_API_KEY", "test-serper")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai")
+    monkeypatch.delenv("LOGOS_ENABLE_DOCUMENT_FETCH", raising=False)
+
+    doc = PublicationDocument(
+        canonical_work_id="doi:10.1000/oa-1",
+        source_url="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC1/",
+        provider="pmc",
+        access_mode="open_access",
+        retrieved_at=datetime(2025, 1, 1, tzinfo=UTC),
+        text_type="full_text",
+        text="Honeybees sustain powered flight across foraging distances.",
+    )
+    fetch_calls: list[str] = []
+
+    def fake_fetch(url, *, canonical_work_id, config):
+        fetch_calls.append(url)
+        return DocumentFetchResult(document=doc)
+
+    class FakeSearch:
+        def __init__(self, *, api_key):
+            pass
+
+        def search(self, query, limit):
+            return [
+                ScholarPaper(
+                    work_id="doi:10.1000/oa-1",
+                    title="OA honeybee study",
+                    url="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC1/",
+                    snippet="Honeybees sustain powered flight.",
+                )
+            ]
+
+    class FakeExtractor:
+        model = "gpt-test-oa"
+
+        def __init__(self, *, api_key, model="gpt-4o-mini", grounder=None):
+            pass
+
+        def extract(self, topic, papers, *, kg_context=None, context_workspace=None):
+            paper = papers[0]
+            assert paper.document is not None
+            return [
+                KnowledgeCandidate(
+                    claim=KnowledgeClaim(
+                        subject="honeybee",
+                        predicate="flight_ability",
+                        value=True,
+                        domain="biology",
+                    ),
+                    evidence=[
+                        Evidence(
+                            work_id=paper.work_id,
+                            title=paper.title,
+                            url=paper.url,
+                            excerpt=paper.document.text,
+                            document_id=paper.document.document_id,
+                            passage_start=0,
+                            passage_end=len(paper.document.text),
+                        )
+                    ],
+                )
+            ]
+
+    class FakeGrounder:
+        def __init__(self, root):
+            self.root = root
+
+        def ground(self, surface, config=None, context=None, context_workspace=None):
+            from m1.ir import GroundedTerm
+
+            return GroundedTerm(surface=surface, symbol_id=None, node_type=None, confidence=0.0)
+
+    monkeypatch.setattr("m1.grounder.Grounder", FakeGrounder)
+    monkeypatch.setattr("orchestrator.publications.fetch_publication", fake_fetch)
+    monkeypatch.setattr("orchestrator.knowledge_growth.SerperScholarSearch", FakeSearch)
+    monkeypatch.setattr("orchestrator.knowledge_growth.OpenAIClaimExtractor", FakeExtractor)
+
+    exit_code = main(
+        [
+            "--project-root",
+            str(tmp_path),
+            "--topic",
+            "honeybee flight",
+            "--domain",
+            "biology",
+            "--mode",
+            "bounded",
+            "--allowed-domain",
+            "biology",
+            "--fetch-documents",
+            "--dry-run",
+        ]
+    )
+
+    assert exit_code == 0
+    report = json.loads(capsys.readouterr().out)
+    assert fetch_calls == ["https://www.ncbi.nlm.nih.gov/pmc/articles/PMC1/"]
+    assert report["documents"] == 1
+    assert report["evidence_mappings"][0]["document_id"] == doc.document_id
+    assert report["evidence_mappings"][0]["content_sha256"] == doc.content_sha256
+    assert report["promotions"] == 0
+    assert report["planned_promotions"] == 0
+
+
+def test_document_loader_falls_back_to_europe_pmc_on_challenge(monkeypatch):
+    from orchestrator.knowledge_growth import _build_document_loader
+    from orchestrator.publications import DocumentFetchResult, PublicationDocument
+
+    calls: list[tuple[str, str]] = []
+    xml_doc = PublicationDocument(
+        canonical_work_id="title:0bff7cc5652de15db24d",
+        source_url="https://www.ebi.ac.uk/europepmc/webservices/rest/PMC5666277/fullTextXML",
+        provider="www.ebi.ac.uk",
+        access_mode="open_access",
+        retrieved_at=datetime(2025, 1, 1, tzinfo=UTC),
+        text_type="jats_xml",
+        text="Flightless ratites evolved independently multiple times.",
+    )
+
+    def fake_fetch(url, *, canonical_work_id, text_type="abstract", config=None, session=None):
+        calls.append((url, text_type))
+        if "pmc.ncbi.nlm.nih.gov" in url:
+            return DocumentFetchResult(reason="publication appears to be an access-challenge page")
+        if "www.ebi.ac.uk/europepmc/webservices/rest/PMC5666277/fullTextXML" in url:
+            return DocumentFetchResult(document=xml_doc)
+        raise AssertionError(f"unexpected URL: {url}")
+
+    monkeypatch.setattr("orchestrator.publications.fetch_publication", fake_fetch)
+    loader = _build_document_loader(enable_fetch=True)
+    assert loader is not None
+
+    loaded = loader(
+        ScholarPaper(
+            work_id="title:0bff7cc5652de15db24d",
+            title="Evolution of flightless birds",
+            url="https://pmc.ncbi.nlm.nih.gov/articles/PMC5666277/",
+            snippet="Flightless ratites...",
+        )
+    )
+    assert loaded == xml_doc
+    assert calls == [
+        ("https://pmc.ncbi.nlm.nih.gov/articles/PMC5666277/", "abstract"),
+        ("https://www.ebi.ac.uk/europepmc/webservices/rest/PMC5666277/fullTextXML", "jats_xml"),
+    ]
+
+
+def test_growth_service_staged_promotion_publishes_version_grounder_and_query_assertions(
+    tmp_path,
+):
+    from m1.grounder import Grounder, GrounderConfig
+    from m3.build import build
+    from m3.query import query_assertions
+    from m3.runtime import published_version
+
+    _staged_fixture(tmp_path)
+    build(tmp_path)
+    before_version = published_version(tmp_path)
+    assert before_version is not None
+
+    candidate = boolean_candidate()
+
+    class Search:
+        def search(self, query, limit):
+            return []
+
+    class Extractor:
+        def extract(self, topic, papers, *, kg_context=None):
+            return [candidate]
+
+    service = GrowthService(
+        search=Search(),
+        extractor=Extractor(),
+        repository=CandidateRepository(tmp_path / "candidates"),
+        promoter=YamlFactPromoter(tmp_path),
+        policy=PromotionPolicy(),
+        active_knowledge=lambda: load_kg(tmp_path),
+        version_provider=lambda: published_version(tmp_path),
+    )
+
+    report = service.run(
+        [GrowthTopic(query="honeybee flight", domain="biology")],
+        GrowthConfig(mode="bounded", allowed_domains={"biology"}),
+    )
+
+    assert report.promotions == 1
+    assert report.source_version == before_version
+    assert report.published_version is not None
+    assert report.published_version != before_version
+    assert published_version(tmp_path) == report.published_version
+
+    kg = load_kg(tmp_path)
+    answer = query_assertions(kg, subject="honeybee", predicate="flight_ability")
+    assert answer.truth_status == "confirmed"
+    assert answer.holds is True
+    assert len(answer.positive_assertions) == 1
+    assert len(answer.positive_assertions[0].evidence_ids) == 2
+
+    grounded = Grounder(tmp_path).ground(
+        "honeybee", GrounderConfig(node_type_filter="entity")
+    )
+    assert grounded.symbol_id == "honeybee"
+
+    hook_calls: list[str] = []
+
+    class HookPublisher:
+        def __init__(self, root):
+            hook_calls.append(f"init:{root == tmp_path.resolve()}")
+
+        def publish(self, artifacts, *, candidate_statuses, status_updater):
+            hook_calls.append(f"publish:{artifacts['marker']}:{candidate_statuses}")
+
+    def hook_stage_builder(root, *, source_root):
+        hook_calls.append("stage")
+        return {"marker": "hook-artifacts", "source_root": source_root}
+
+    YamlFactPromoter(
+        tmp_path,
+        stage_builder=hook_stage_builder,
+        publisher_factory=HookPublisher,
+    ).promote(candidate, confidence=0.96)
+    assert hook_calls[:2] == ["stage", "init:True"]
+    assert f"'{candidate.id}': 'promoted'" in hook_calls[2]
+
+
+def test_review_cli_lists_validates_and_publishes_entity_and_ontology_proposals(
+    tmp_path, monkeypatch, capsys
+):
+    import json
+
+    from m1.grounder import Grounder, GrounderConfig
+    from m3.build import build
+    from m3.runtime import published_version
+    from orchestrator.pipeline import Orchestrator
+
+    _staged_fixture(tmp_path)
+    build(tmp_path)
+    capsys.readouterr()
+    before_version = published_version(tmp_path)
+
+    candidate = KnowledgeCandidate(
+        claim=KnowledgeClaim(
+            assertion=Assertion(
+                subject="leafcutter_bee",
+                predicate="builds_nests",
+                object=BooleanValue(value=True),
+            ),
+            domain="biology",
+        ),
+        status="needs_review",
+    )
+    repository = CandidateRepository(tmp_path / "candidates")
+    repository.save(candidate)
+    batch = DecisionBatch.from_candidates(
+        [candidate],
+        entity_proposals=[
+            EntityProposal(
+                id="leafcutter_bee",
+                label="Leafcutter bee",
+                aliases=["Blattschneiderbiene"],
+                concept_ids=["animal"],
+            )
+        ],
+        ontology_proposals=[
+            OntologyProposal(
+                id="builds_nests",
+                kind="property",
+                domain="biology",
+                payload={"label": "builds nests", "object_type": "boolean"},
+            )
+        ],
+        reason="Add leafcutter bee and nest-building relation after human review.",
+    )
+    service = DecisionBatchService(
+        repository=repository,
+        active_knowledge=lambda: load_kg(tmp_path),
+        project_root=tmp_path,
+    )
+    service.stage(batch)
+
+    # 1. Inspect staged review queue via CLI
+    assert main(["review", "list", "--project-root", str(tmp_path)]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert [item["id"] for item in listed["candidates"]] == [candidate.id]
+    assert [item["id"] for item in listed["decision_batches"]] == [batch.id]
+
+    # 2. Unapproved review must be rejected without writing anything
+    unapproved_exit = main(
+        [
+            "review",
+            "approve",
+            "--project-root",
+            str(tmp_path),
+            "--batch",
+            batch.id,
+            "--decision",
+            "ontology_change",
+            "--reviewer",
+            "curator",
+            "--reason",
+            "Missing --approve flag must fail.",
+            "--candidate-id",
+            candidate.id,
+            "--ontology-id",
+            "builds_nests",
+        ]
+    )
+    assert unapproved_exit == 2
+    capsys.readouterr()
+    assert "leafcutter_bee" not in load_kg(tmp_path).entities
+
+    # 3. Broken cross-reference batch must be rejected without writing
+    broken_batch = DecisionBatch(
+        candidate_ids=[candidate.id],
+        entity_proposals=[
+            EntityProposal(id="ghost_bee", label="Ghost bee", concept_ids=["unknown_concept"])
+        ],
+        reason="Invalid concept reference",
+    )
+    with pytest.raises(ValueError, match="unknown concept"):
+        service.approve_and_publish(
+            broken_batch,
+            ReviewDecision(
+                batch_id=broken_batch.id,
+                decision="ontology_change",
+                approved=True,
+                reviewer="curator",
+                reason="Cannot approve broken references.",
+                candidate_ids=[candidate.id],
+            ),
+        )
+    assert "ghost_bee" not in load_kg(tmp_path).entities
+
+    # 4. Explicit approval via CLI publishes YAML + runtime indexes atomically
+    approved_exit = main(
+        [
+            "review",
+            "approve",
+            "--project-root",
+            str(tmp_path),
+            "--batch",
+            batch.id,
+            "--decision",
+            "ontology_change",
+            "--reviewer",
+            "curator",
+            "--reason",
+            "Verified taxonomy and nest-building behavior.",
+            "--approve",
+            "--candidate-id",
+            candidate.id,
+            "--ontology-id",
+            "builds_nests",
+        ]
+    )
+    assert approved_exit == 0
+    published = json.loads(capsys.readouterr().out)
+    assert published["applied"] is True
+    assert published["published_version"] != before_version
+    assert repository.get(candidate.id).status == "promoted"
+
+    kg = load_kg(tmp_path)
+    assert "leafcutter_bee" in kg.entities
+    assert "builds_nests" in kg.properties
+
+    grounder = Grounder(tmp_path)
+    entity_hit = grounder.ground("Blattschneiderbiene", GrounderConfig(node_type_filter="entity"))
+    prop_hit = grounder.ground("builds nests", GrounderConfig(node_type_filter="property"))
+    assert entity_hit.symbol_id == "leafcutter_bee"
+    assert prop_hit.symbol_id == "builds_nests"
+
+    from m3 import tools
+    from m3.runtime import invalidate_runtime_caches
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr("m3.tools._project_root", lambda: tmp_path)
+    monkeypatch.setattr("orchestrator.pipeline._project_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        "orchestrator.pipeline._default_orchestrator",
+        lambda: Orchestrator(grounder=grounder),
+    )
+    monkeypatch.setattr(
+        "orchestrator.context_workspace.default_workspace_dir",
+        lambda: tmp_path / "workspaces",
+    )
+    invalidate_runtime_caches()
+    response = tools.ask_with_context("Does Blattschneiderbiene builds nests?")
+    assert response["ok"] is True, response
+    assert response["truth_status"] == "confirmed"
+    assert response["holds"] is True
+    invalidate_runtime_caches()
+

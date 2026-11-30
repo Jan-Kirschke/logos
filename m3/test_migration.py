@@ -74,3 +74,37 @@ def test_migration_preview_is_read_only_and_apply_is_confirmed(tmp_path):
     second = preview_migration(tmp_path)
     assert not second.has_changes
     assert apply_migration(tmp_path, confirm=True).applied is False
+
+
+def test_repo_migrated_entities_serve_query_and_ask_with_context_and_second_run_is_noop(
+    tmp_path, monkeypatch
+):
+    from m3 import tools
+    from orchestrator import pipeline
+
+    root = Path(__file__).resolve().parent.parent
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(
+        "orchestrator.context_workspace.default_workspace_dir", lambda: tmp_path
+    )
+    pipeline._default_orchestrator.cache_clear()
+    tools._kg.cache_clear()
+
+    preview = preview_migration(root)
+    assert not preview.has_changes
+    assert apply_migration(root, confirm=True).applied is False
+
+    for entity_id, predicate_id, question in (
+        ("pingu", "swims", "Does pingu swims?"),
+        ("iron", "biologically_essential", "Does iron biologically_essential?"),
+        ("model_s", "electric_powertrain", "Does model_s electric_powertrain?"),
+    ):
+        symbolic = tools.query(f"has_{predicate_id}", entity_id)
+        assert symbolic["truth_status"] == "confirmed"
+        assert symbolic["holds"] is True
+
+        contextual = tools.ask_with_context(question)
+        assert contextual["ok"] is True
+        assert contextual["truth_status"] == "confirmed"
+        assert contextual["holds"] is True

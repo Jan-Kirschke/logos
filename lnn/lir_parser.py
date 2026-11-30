@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 
 from .lir import LIRNode
 
@@ -132,7 +133,10 @@ def parse_to_lir(text: str) -> LIRNode:
             data = json.loads(raw_content)
             return LIRNode.model_validate(data)
         except Exception as e:
-            print(f"[LIR Parser] LLM-Parsing fehlgeschlagen: {e}. Verwende Fallback...")
+            print(
+                f"[LIR Parser] LLM-Parsing fehlgeschlagen: {e}. Verwende Fallback...",
+                file=sys.stderr,
+            )
 
     # Fallback to local heuristic parser
     lir_node = parse_to_lir_fallback(text)

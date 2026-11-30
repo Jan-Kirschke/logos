@@ -1,7 +1,3 @@
-# Biology deepening. Extends the CORE animal/bird taxonomy (animal and bird
-# live in ontology/concepts.yaml -- ids share one namespace, so these
-# subClassOf links resolve against the merged KG).
-# Reptiles ---------------------------------------------------------------
 - id: reptile
   label: Reptile
   subClassOf:
@@ -22,7 +18,6 @@
   label: Crocodile
   subClassOf:
   - reptile
-# Fish -------------------------------------------------------------------
 - id: fish
   label: Fish
   subClassOf:
@@ -40,11 +35,16 @@
   subClassOf:
   - fish
   description: Freshwater fish able to breathe air via a primitive lung.
-# Insects ----------------------------------------------------------------
 - id: insect
   label: Insect
   subClassOf:
   - animal
+  external_ids:
+    wikidata: Q1390
+  aliases:
+  - Insecta
+  - Insekt
+  - Insekten
 - id: beetle
   label: Beetle
   subClassOf:
@@ -67,7 +67,6 @@
   subClassOf:
   - insect
   description: Wingless jumping parasite -- exception to the insect-flight default.
-# Amphibians -------------------------------------------------------------
 - id: amphibian
   label: Amphibian
   subClassOf:
@@ -76,7 +75,6 @@
   label: Frog
   subClassOf:
   - amphibian
-# Additional birds (reuse the core birds_fly rule) -----------------------
 - id: emu
   label: Emu
   subClassOf:
@@ -110,3 +108,31 @@
   label: Hummingbird
   subClassOf:
   - bird
+- id: chicken
+  label: Chicken
+  aliases:
+  - Domestic Fowl
+  - Gallus gallus domesticus
+  subClassOf:
+  - bird
+  description: Domesticated heavy-bodied fowl typically incapable of sustained powered
+    flight.
+- id: stork
+  label: Stork
+  aliases:
+  - Ciconiidae
+  - Storch
+  subClassOf:
+  - bird
+  description: Long-legged migratory wading bird capable of sustained soaring flight.
+- id: dolphin
+  label: Dolphin
+  subClassOf:
+  - mammal
+  description: Fully aquatic marine mammal that breathes air and gives live birth.
+  external_ids:
+    wikidata: Q7369
+  aliases:
+  - Delfin
+  - Delphin
+  - Delphinidae

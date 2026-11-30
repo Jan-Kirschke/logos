@@ -1,0 +1,29 @@
+{
+  "before_fingerprint": "11bd9fe598ef8ebd6473f3c76e295af623456a12ab908901d35ae47d839ccf81",
+  "after_fingerprint": "e646108771dbfc73ed2f707179a65fdf665bc4aaf14213a3a1b960c4ad8917be",
+  "assertion_ids": [
+    "assertion_01438d68380169b61a02bd69",
+    "assertion_0d24e9b96548d64367a2cc78",
+    "assertion_0dfb9ec21fad8d0fd331415a",
+    "assertion_1e7cc74f16c15b9bf8bff809",
+    "assertion_210b63284cb7a122fa5c359f",
+    "assertion_2b87ceae580db0c30f4baad0",
+    "assertion_4eda2c7f1f206598b5b5e986",
+    "assertion_5518f6b32e3674d99a97e64c",
+    "assertion_6319ba92985a4004e204d96d",
+    "assertion_7993159e179ddb49f9743e1f",
+    "assertion_7f75d4f162f1198a737d5869",
+    "assertion_9247fa385c9a8d7a66f9448d",
+    "assertion_a9f9f704d08245c4e56983e9",
+    "assertion_c8f74d7eddd4fc34f5e2122c",
+    "assertion_c974ff1299e7daa38be13be3",
+    "assertion_d187e438417658134690bb02",
+    "assertion_d9538d00a3690cdb2e1a9b20",
+    "assertion_ea6efd0c186c243730984cfb",
+    "assertion_ec34c925312c1051231a7823",
+    "assertion_edeefe3e6708fd7d4551919e",
+    "assertion_fc9e6788aa2e034bebf2563b"
+  ],
+  "candidate_ids": [],
+  "quarantined": []
+}

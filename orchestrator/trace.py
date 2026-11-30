@@ -6,7 +6,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from m3.query import TruthStatus
+from m3.query import StructuredQuery, TruthStatus
+
+from .context_workspace import ContextWorkspace, WorkspaceSnapshot
 
 StepName = Literal[
     "parse",
@@ -76,3 +78,20 @@ class Answer(BaseModel):
     workspace_status: Literal["open", "answered", "blocked", "archived"] | None = None
     premise_statuses: list[dict[str, str]] | None = None
     open_gaps: list[dict[str, str]] | None = None
+
+
+class ContextAnswer(BaseModel):
+    """Combined reply + optional Context Workspace snapshot for ask_with_context()."""
+    model_config = ConfigDict(extra="forbid")
+
+    ok: bool
+    status: Literal["ok", "parse_error", "grounding_error", "query_error", "storage_error"]
+    question: str
+    answer: Answer
+    structured_query: StructuredQuery | None = None
+    workspace: ContextWorkspace | None = None
+    context_id: str | None = None
+    fingerprint: str | None = None
+    snapshot: WorkspaceSnapshot | None = None
+    error: str | None = None
+    clarification: dict[str, Any] | None = None

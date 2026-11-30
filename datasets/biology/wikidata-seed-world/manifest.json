@@ -1,0 +1,78 @@
+{
+  "dataset_id": "biology-world-wikidata-seed",
+  "version": "0.1.0",
+  "domain": "biology",
+  "source": "Wikidata",
+  "source_url": "https://www.wikidata.org/",
+  "retrieved_at": "2026-11-29T00:00:00Z",
+  "snapshot_file": "snapshot.jsonl",
+  "snapshot_sha256": "b20bf03560eab9a34050f133feeacc8f4f077e67493ce70888e968295b70ee6c",
+  "allowed_qids": [
+    "Q780",
+    "Q25352",
+    "Q174199",
+    "Q7369",
+    "Q30535",
+    "Q1390",
+    "Q129026"
+  ],
+  "item_count": 7,
+  "max_items": 7,
+  "max_statements": 7,
+  "mapping_version": "biology-world-0.1",
+  "property_mappings": {
+    "P31": "instance_of",
+    "P279": "subclass_of"
+  },
+  "type_mappings": {
+    "Q16521": "animal",
+    "Q729": "animal",
+    "Q5113": "bird",
+    "Q7377": "mammal"
+  },
+  "mappings": [
+    {
+      "qid": "Q780",
+      "local_id": "chicken_hen",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q25352",
+      "local_id": "white_stork",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q174199",
+      "local_id": "bottlenose_dolphin",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q7369",
+      "local_id": "dolphin",
+      "local_kind": "concept",
+      "expected_entity_kind": "class"
+    },
+    {
+      "qid": "Q30535",
+      "local_id": "peregrine",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q1390",
+      "local_id": "insect",
+      "local_kind": "concept",
+      "expected_entity_kind": "class"
+    },
+    {
+      "qid": "Q129026",
+      "local_id": "great_white",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    }
+  ],
+  "is_frozen": true
+}

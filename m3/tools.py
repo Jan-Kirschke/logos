@@ -505,3 +505,119 @@ def query_cypher(cypher: str) -> dict:
         return {"columns": cols, "rows": rows}
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+def ask_with_context(
+    question: str,
+    known_at: str | None = None,
+    valid_at: dict | None = None,
+    location: str | None = None,
+) -> dict:
+    """Answer a supported question, persist a Context Workspace snapshot, and return references."""
+    if not isinstance(question, str) or not question.strip():
+        return {
+            "ok": False,
+            "status": "parse_error",
+            "question": question if isinstance(question, str) else "",
+            "error": "question must be a non-empty string",
+            "truth_status": None,
+            "holds": None,
+            "answer": None,
+            "context_id": None,
+            "fingerprint": None,
+            "workspace_summary": None,
+            "clarification": None,
+        }
+
+    from orchestrator import pipeline
+
+    try:
+        result = pipeline.ask_with_context(
+            question,
+            run_lnn=False,
+            known_at=known_at,
+            valid_at=valid_at,
+            location=location,
+        )
+    except (RuntimeError, ValueError, TypeError) as exc:
+        return {
+            "ok": False,
+            "status": "query_error",
+            "question": question,
+            "error": f"{type(exc).__name__}: {exc}",
+            "truth_status": None,
+            "holds": None,
+            "answer": None,
+            "context_id": None,
+            "fingerprint": None,
+            "workspace_summary": None,
+            "clarification": None,
+        }
+
+    verdict = result.answer.verdict
+    answer_payload = {
+        "truth_status": verdict.truth_status,
+        "holds": verdict.holds,
+        "flag": verdict.flag,
+        "reason": verdict.clingo_reason,
+        "human_answer": verdict.human_answer,
+        "entity_id": result.answer.parsed_entity,
+        "predicate_id": result.answer.parsed_predicate,
+    }
+    if not result.ok or result.workspace is None or result.fingerprint is None:
+        return {
+            "ok": False,
+            "status": result.status,
+            "question": result.question,
+            "error": result.error or "could not create context workspace",
+            "truth_status": verdict.truth_status,
+            "holds": verdict.holds,
+            "answer": answer_payload,
+            "context_id": None,
+            "fingerprint": None,
+            "workspace_summary": None,
+            "clarification": result.clarification,
+        }
+
+    workspace = result.workspace
+    return {
+        "ok": True,
+        "status": "ok",
+        "question": result.question,
+        "truth_status": verdict.truth_status,
+        "holds": verdict.holds,
+        "reason": verdict.clingo_reason,
+        "human_answer": verdict.human_answer,
+        "answer": answer_payload,
+        "context_id": result.context_id,
+        "fingerprint": result.fingerprint,
+        "workspace_summary": {
+            "context_id": workspace.id,
+            "fingerprint": result.fingerprint,
+            "kg_version": workspace.kg_version,
+            "workspace_status": workspace.status,
+            "analysis_status": workspace.analysis_status,
+            "scope": workspace.scope.model_dump(mode="json"),
+            "entity_ids": list(workspace.entity_ids),
+            "premise_count": len(workspace.premises),
+            "evidence_count": len(workspace.evidence),
+            "open_gap_count": len(workspace.gaps),
+            "premises": [
+                {
+                    "id": item.id,
+                    "statement": item.statement,
+                    "kind": item.kind,
+                    "status": item.status,
+                }
+                for item in workspace.premises
+            ],
+            "open_gaps": [
+                {
+                    "id": item.id,
+                    "reason": item.reason,
+                    "description": item.description,
+                }
+                for item in workspace.gaps
+            ],
+        },
+    }

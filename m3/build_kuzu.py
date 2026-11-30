@@ -205,6 +205,7 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
                 {"child": c.id, "parent": parent},
             )
 
+    emitted_property_edges: set[tuple[str, str, str]] = set()
     for e in kg.entities.values():
         for type_id in e.all_types:
             conn.execute(
@@ -220,6 +221,7 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
         for pa in e.hasProperty:
             sources = [pa.source_ref] if hasattr(pa, "source_ref") else pa.sources
             confidence = get_assertion_weight(pa, kg) / 100.0 if hasattr(pa, "source_ref") else pa.confidence
+            emitted_property_edges.add((e.id, pa.property, "HasProperty"))
             conn.execute(
                 """
                 MATCH (e:Entity {id: $eid}), (p:Property {id: $pid})
@@ -235,6 +237,7 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
         for pa in e.lacksProperty:
             sources = [pa.source_ref] if hasattr(pa, "source_ref") else pa.sources
             confidence = get_assertion_weight(pa, kg) / 100.0 if hasattr(pa, "source_ref") else pa.confidence
+            emitted_property_edges.add((e.id, pa.property, "LacksProperty"))
             conn.execute(
                 """
                 MATCH (e:Entity {id: $eid}), (p:Property {id: $pid})
@@ -256,6 +259,45 @@ def materialize_kuzu(kg: KnowledgeGraph, db_path: Path) -> kuzu.Database:
                 """,
                 {"eid": e.id, "rid": rule_id},
             )
+
+    evidence_by_id = {ev.id: ev for ev in kg.evidence}
+    source_version_by_id = {sv.id: sv for sv in kg.source_versions}
+    for assertion in kg.assertions_as_known_at():
+        if (
+            assertion.object.kind != "boolean"
+            or assertion.conditions
+            or assertion.validity.kind not in {"unspecified", "timeless"}
+            or assertion.predicate not in kg.properties
+            or assertion.subject not in kg.entities
+        ):
+            continue
+        positive = assertion.object.value == (assertion.polarity == "positive")
+        rel_name = "HasProperty" if positive else "LacksProperty"
+        edge_key = (assertion.subject, assertion.predicate, rel_name)
+        if edge_key in emitted_property_edges:
+            continue
+        emitted_property_edges.add(edge_key)
+        sources = sorted(
+            {
+                source_version_by_id[ev.source_version_id].source.id
+                if ev.source_version_id in source_version_by_id
+                else ev.source_version_id
+                for eid in assertion.evidence_ids
+                if (ev := evidence_by_id.get(eid)) is not None
+            }
+        )
+        conn.execute(
+            f"""
+            MATCH (e:Entity {{id: $eid}}), (p:Property {{id: $pid}})
+            CREATE (e)-[:{rel_name} {{sources: $sources, confidence: $confidence}}]->(p)
+            """,
+            {
+                "eid": assertion.subject,
+                "pid": assertion.predicate,
+                "sources": sources,
+                "confidence": 1.0,
+            },
+        )
 
     for version in kg.source_versions:
         conn.execute(

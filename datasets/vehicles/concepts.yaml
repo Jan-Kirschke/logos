@@ -1,7 +1,3 @@
-# Vehicles domain -- a classic non-monotonic taxonomy.
-# "Vehicles have wheels" is the textbook default with clean exceptions
-# (watercraft, sleds, rotorcraft), and "motor vehicles burn fuel" is
-# defeated by the electric-drivetrain exceptions.
 - id: vehicle
   label: Vehicle
   description: A machine that transports people or cargo.
@@ -19,6 +15,13 @@
   label: Car
   subClassOf:
   - motor_vehicle
+  external_ids:
+    wikidata: Q1420
+  aliases:
+  - Auto
+  - Automobile
+  - Personenkraftwagen
+  - Pkw
 - id: truck
   label: Truck
   subClassOf:
@@ -31,11 +34,21 @@
   label: Train
   subClassOf:
   - motor_vehicle
+  external_ids:
+    wikidata: Q870
+  aliases:
+  - Eisenbahn
+  - Zug
 - id: bicycle
   label: Bicycle
   subClassOf:
   - land_vehicle
   description: A human-powered, pedal-driven land vehicle.
+  external_ids:
+    wikidata: Q11442
+  aliases:
+  - Bike
+  - Fahrrad
 - id: sled
   label: Sled
   subClassOf:
@@ -72,11 +85,21 @@
   label: Airplane
   subClassOf:
   - aircraft
+  external_ids:
+    wikidata: Q197
+  aliases:
+  - Aeroplane
+  - Flugzeug
 - id: helicopter
   label: Helicopter
   subClassOf:
   - aircraft
   description: A rotorcraft that typically rests on skids rather than wheels.
+  external_ids:
+    wikidata: Q34486
+  aliases:
+  - Helikopter
+  - Hubschrauber
 - id: glider
   label: Glider
   subClassOf:

@@ -76,7 +76,7 @@ def stage_build(
     """Build YAML and all runtime indexes away from the active project state."""
     source_root = (source_root or project_root).resolve()
     fingerprint = source_fingerprint(source_root)
-    staging_root = staging_root or project_root / "build" / ".staging" / fingerprint
+    staging_root = staging_root or project_root / "build" / ".staging" / fingerprint[:16]
     staging_root = staging_root.resolve()
     if staging_root.exists():
         shutil.rmtree(staging_root)

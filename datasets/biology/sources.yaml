@@ -52,3 +52,14 @@
     citations: 1500
     impact_factor: 41.5
     peer_reviewed: true
+- id: wikidata_seed_biology_world_wikidata_seed
+  type: manual
+  url: https://www.wikidata.org/
+  title: Wikidata seed biology-world-wikidata-seed
+  authors:
+  - Wikidata contributors
+  publish_date: '2026-11-29'
+  retrieved_date: '2026-11-29'
+  version: 0.1.0
+  metrics:
+    peer_reviewed: false

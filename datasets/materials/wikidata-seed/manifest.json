@@ -1,0 +1,111 @@
+{
+  "dataset_id": "materials-wikidata-seed",
+  "version": "0.1.0",
+  "domain": "materials",
+  "source": "Wikidata",
+  "source_url": "https://www.wikidata.org/",
+  "retrieved_at": "2026-11-29T00:00:00Z",
+  "snapshot_file": "snapshot.jsonl",
+  "snapshot_sha256": "de663c807bec7444122565a87a427dacbc76ff9c31f1b8bbdfac493f994a1de2",
+  "allowed_qids": [
+    "Q677",
+    "Q753",
+    "Q1090",
+    "Q925",
+    "Q880",
+    "Q861",
+    "Q623",
+    "Q670",
+    "Q867",
+    "Q682",
+    "Q629",
+    "Q627"
+  ],
+  "item_count": 12,
+  "max_items": 12,
+  "max_statements": 12,
+  "mapping_version": "materials-local-0.1",
+  "property_mappings": {
+    "P31": "instance_of",
+    "P279": "subclass_of"
+  },
+  "type_mappings": {
+    "Q11426": "metal",
+    "Q19600": "nonmetal"
+  },
+  "mappings": [
+    {
+      "qid": "Q677",
+      "local_id": "iron",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q753",
+      "local_id": "copper",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q1090",
+      "local_id": "silver",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q925",
+      "local_id": "mercury",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q880",
+      "local_id": "platinum",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q861",
+      "local_id": "gallium",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q623",
+      "local_id": "carbon",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q670",
+      "local_id": "silicon",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q867",
+      "local_id": "germanium",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q682",
+      "local_id": "sulfur",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q629",
+      "local_id": "oxygen",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q627",
+      "local_id": "nitrogen",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    }
+  ],
+  "is_frozen": true
+}

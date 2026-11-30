@@ -1,185 +1,224 @@
-# Snakes -----------------------------------------------------------------
 - id: ball_python
-  labels: [Ball Python]
+  labels:
+  - Ball Python
   instanceOf: snake
-  hasProperty:
-  - property: cold_blooded
-    sources:
-    - herpetology_review
 - id: corn_snake
-  labels: [Corn Snake]
+  labels:
+  - Corn Snake
   instanceOf: snake
 - id: king_cobra
-  labels: [King Cobra]
+  labels:
+  - King Cobra
   instanceOf: snake
-  hasProperty:
-  - property: venomous
-    source_ref: source_herpetology_venom
-    source_version: 1.0.0
 - id: boa_constrictor
-  labels: [Boa Constrictor]
+  labels:
+  - Boa Constrictor
   instanceOf: snake
   description: Viviparous -- bears live young, defeating the reptile-oviparity default.
   abnormalFor:
   - reptiles_are_oviparous
 - id: gaboon_viper
-  labels: [Gaboon Viper]
+  labels:
+  - Gaboon Viper
   instanceOf: snake
   description: Viviparous and venomous.
   abnormalFor:
   - reptiles_are_oviparous
-  hasProperty:
-  - property: venomous
-    source_ref: source_herpetology_venom
-    source_version: 1.0.0
 - id: rattlesnake
-  labels: [Rattlesnake]
+  labels:
+  - Rattlesnake
   instanceOf: snake
-  description: Ovoviviparous -- gives live birth; also uses loreal pits for infrared sensing.
+  description: Ovoviviparous -- gives live birth; also uses loreal pits for infrared
+    sensing.
   abnormalFor:
   - reptiles_are_oviparous
-  hasProperty:
-  - property: venomous
-    sources:
-    - herpetology_review
-# Lizards ----------------------------------------------------------------
 - id: leopard_gecko
-  labels: [Leopard Gecko]
+  labels:
+  - Leopard Gecko
   instanceOf: lizard
 - id: green_iguana
-  labels: [Green Iguana]
+  labels:
+  - Green Iguana
   instanceOf: lizard
 - id: komodo_dragon
-  labels: [Komodo Dragon]
+  labels:
+  - Komodo Dragon
   instanceOf: lizard
-# Turtles ----------------------------------------------------------------
 - id: snapping_turtle
-  labels: [Snapping Turtle]
+  labels:
+  - Snapping Turtle
   instanceOf: turtle
 - id: galapagos_tortoise
-  labels: [Galapagos Tortoise]
+  labels:
+  - Galapagos Tortoise
   instanceOf: turtle
-# Crocodiles -------------------------------------------------------------
 - id: nile_crocodile
-  labels: [Nile Crocodile]
+  labels:
+  - Nile Crocodile
   instanceOf: crocodile
 - id: gharial
-  labels: [Gharial]
+  labels:
+  - Gharial
   instanceOf: crocodile
-# Sharks -----------------------------------------------------------------
 - id: great_white
-  labels: [Great White Shark]
+  labels:
+  - Great White Shark
+  - Carcharodon carcharias
+  - Weißer Hai
   instanceOf: shark
+  external_ids:
+    wikidata: Q129026
 - id: hammerhead
-  labels: [Hammerhead Shark]
+  labels:
+  - Hammerhead Shark
   instanceOf: shark
-# Bony fish --------------------------------------------------------------
 - id: atlantic_salmon
-  labels: [Atlantic Salmon]
+  labels:
+  - Atlantic Salmon
   instanceOf: bony_fish
-  hasProperty:
-  - property: swims
-    sources:
-    - ichthyology_text
 - id: bluefin_tuna
-  labels: [Bluefin Tuna]
+  labels:
+  - Bluefin Tuna
   instanceOf: bony_fish
 - id: clownfish
-  labels: [Clownfish]
+  labels:
+  - Clownfish
   instanceOf: bony_fish
-# Lungfish (breathe air -> exception) ------------------------------------
 - id: african_lungfish
-  labels: [African Lungfish]
+  labels:
+  - African Lungfish
   instanceOf: lungfish
   abnormalFor:
   - fish_breathe_water
 - id: queensland_lungfish
-  labels: [Queensland Lungfish]
+  labels:
+  - Queensland Lungfish
   instanceOf: lungfish
   abnormalFor:
   - fish_breathe_water
-# Beetles (fly) ----------------------------------------------------------
 - id: dung_beetle
-  labels: [Dung Beetle]
+  labels:
+  - Dung Beetle
   instanceOf: beetle
 - id: ladybug
-  labels: [Ladybug]
+  labels:
+  - Ladybug
   instanceOf: beetle
-# Butterflies (fly) ------------------------------------------------------
 - id: monarch
-  labels: [Monarch Butterfly]
+  labels:
+  - Monarch Butterfly
   instanceOf: butterfly
 - id: swallowtail
-  labels: [Swallowtail Butterfly]
+  labels:
+  - Swallowtail Butterfly
   instanceOf: butterfly
-# Bees (fly) -------------------------------------------------------------
 - id: honeybee
-  labels: [Honeybee]
+  labels:
+  - Honeybee
   instanceOf: bee
 - id: bumblebee
-  labels: [Bumblebee]
+  labels:
+  - Bumblebee
   instanceOf: bee
-# Ants (wingless workers -> exception) -----------------------------------
 - id: fire_ant
-  labels: [Fire Ant]
+  labels:
+  - Fire Ant
   instanceOf: ant
   abnormalFor:
   - insects_can_fly
 - id: carpenter_ant
-  labels: [Carpenter Ant]
+  labels:
+  - Carpenter Ant
   instanceOf: ant
   abnormalFor:
   - insects_can_fly
-# Fleas (wingless -> exception) ------------------------------------------
 - id: cat_flea
-  labels: [Cat Flea]
+  labels:
+  - Cat Flea
   instanceOf: flea
   abnormalFor:
   - insects_can_fly
-# Frogs ------------------------------------------------------------------
 - id: american_bullfrog
-  labels: [American Bullfrog]
+  labels:
+  - American Bullfrog
   instanceOf: frog
 - id: poison_dart_frog
-  labels: [Poison Dart Frog]
+  labels:
+  - Poison Dart Frog
   instanceOf: frog
-  hasProperty:
-  - property: venomous
-    sources:
-    - herpetology_review
-# Flightless birds (reuse core birds_fly rule) ---------------------------
 - id: emu_bird
-  labels: [Emu]
+  labels:
+  - Emu
   instanceOf: emu
   abnormalFor:
   - birds_fly
 - id: cassowary_bird
-  labels: [Southern Cassowary]
+  labels:
+  - Southern Cassowary
   instanceOf: cassowary
   abnormalFor:
   - birds_fly
 - id: greater_rhea
-  labels: [Greater Rhea]
+  labels:
+  - Greater Rhea
   instanceOf: rhea
   abnormalFor:
   - birds_fly
 - id: sirocco_kakapo
-  labels: [Sirocco]
+  labels:
+  - Sirocco
   instanceOf: kakapo
   abnormalFor:
   - birds_fly
 - id: weka_bird
-  labels: [Weka]
+  labels:
+  - Weka
   instanceOf: weka
   abnormalFor:
   - birds_fly
-# Flying birds (default fires) -------------------------------------------
 - id: peregrine
-  labels: [Peregrine Falcon]
+  labels:
+  - Peregrine Falcon
+  - Falco peregrinus
+  - Wanderfalke
   instanceOf: falcon
+  external_ids:
+    wikidata: Q30535
 - id: common_swift
-  labels: [Common Swift]
+  labels:
+  - Common Swift
   instanceOf: swift_bird
 - id: ruby_throated
-  labels: [Ruby-throated Hummingbird]
+  labels:
+  - Ruby-throated Hummingbird
   instanceOf: hummingbird
+- id: chicken_hen
+  labels:
+  - Chicken
+  - Haushuhn
+  - Huhn
+  instanceOf: chicken
+  description: Domesticated hen; heavy-bodied ground-foraging bird incapable of sustained
+    powered flight.
+  abnormalFor:
+  - birds_fly
+  external_ids:
+    wikidata: Q780
+- id: white_stork
+  labels:
+  - White Stork
+  - Ciconia ciconia
+  - Weißstorch
+  instanceOf: stork
+  description: Migratory bird capable of sustained soaring flight.
+  external_ids:
+    wikidata: Q25352
+- id: bottlenose_dolphin
+  labels:
+  - Bottlenose Dolphin
+  - Großer Tümmler
+  - Tursiops truncatus
+  instanceOf: dolphin
+  description: Marine mammal that breathes air and gives live birth in water.
+  external_ids:
+    wikidata: Q174199

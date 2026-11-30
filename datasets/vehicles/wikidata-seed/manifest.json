@@ -1,0 +1,100 @@
+{
+  "dataset_id": "vehicles-wikidata-seed",
+  "version": "0.1.0",
+  "domain": "vehicles",
+  "source": "Wikidata",
+  "source_url": "https://www.wikidata.org/",
+  "retrieved_at": "2026-11-29T00:00:00Z",
+  "snapshot_file": "snapshot.jsonl",
+  "snapshot_sha256": "524e06ff1815e5737aa4c8057b5d32889c7d0c4ce9a8723148c91da4b9dfffbc",
+  "allowed_qids": [
+    "Q1420",
+    "Q11442",
+    "Q870",
+    "Q197",
+    "Q34486",
+    "Q247",
+    "Q1869364",
+    "Q115467",
+    "Q2625479",
+    "Q18784360"
+  ],
+  "item_count": 10,
+  "max_items": 10,
+  "max_statements": 10,
+  "mapping_version": "vehicles-local-0.1",
+  "property_mappings": {
+    "P31": "instance_of",
+    "P279": "subclass_of"
+  },
+  "type_mappings": {
+    "Q42889": "vehicle",
+    "Q1420": "car",
+    "Q11442": "bicycle",
+    "Q870": "train",
+    "Q197": "airplane"
+  },
+  "mappings": [
+    {
+      "qid": "Q1420",
+      "local_id": "car",
+      "local_kind": "concept",
+      "expected_entity_kind": "class"
+    },
+    {
+      "qid": "Q11442",
+      "local_id": "bicycle",
+      "local_kind": "concept",
+      "expected_entity_kind": "class"
+    },
+    {
+      "qid": "Q870",
+      "local_id": "train",
+      "local_kind": "concept",
+      "expected_entity_kind": "class"
+    },
+    {
+      "qid": "Q197",
+      "local_id": "airplane",
+      "local_kind": "concept",
+      "expected_entity_kind": "class"
+    },
+    {
+      "qid": "Q34486",
+      "local_id": "helicopter",
+      "local_kind": "concept",
+      "expected_entity_kind": "class"
+    },
+    {
+      "qid": "Q247",
+      "local_id": "golf_car",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q1869364",
+      "local_id": "cargo_bike",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q115467",
+      "local_id": "kayak",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q2625479",
+      "local_id": "tram_e",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    },
+    {
+      "qid": "Q18784360",
+      "local_id": "airbus_a320",
+      "local_kind": "entity",
+      "expected_entity_kind": "individual"
+    }
+  ],
+  "is_frozen": true
+}
